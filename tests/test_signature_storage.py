@@ -29,8 +29,11 @@ class TestGetStoragePath:
             StoragePath.get_storage_path('../escape', 'agent-1')
 
     def test_path_traversal_via_agent_name_is_rejected(self):
+        # forward slashes keep the traversal meaningful on every platform: a
+        # backslash is a legal filename character on Linux, where realpath
+        # correctly keeps such a name inside the jwks directory
         with pytest.raises(ValueError, match='Path traversal'):
-            StoragePath.get_storage_path('OrgA', '..\\..\\escape')
+            StoragePath.get_storage_path('OrgA', '../../escape')
 
     def test_without_organization_provider_url_is_required(self):
         with pytest.raises(ValueError, match='provider_url is required'):
@@ -52,7 +55,7 @@ class TestOrganizationDir:
 
     def test_traversal_is_rejected(self):
         with pytest.raises(ValueError, match='Path traversal'):
-            StoragePath.get_organization_dir('..\\..\\escape')
+            StoragePath.get_organization_dir('../../escape')
 
 
 class TestFileHelpers:
