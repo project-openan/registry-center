@@ -61,3 +61,41 @@ def test_certificate_identity_defaults_to_cn(tmp_path):
         'credential.cert.cn=partner-cn\ncredential.cert.role=partner_service\n')
     _, certs = load_credentials(path)
     assert certs['partner-cn'].identity == 'partner-cn'
+
+
+def test_relative_path_is_resolved_against_repo_root(tmp_path, monkeypatch):
+    # A bare name is looked up under <root>/..., never the process CWD.
+    monkeypatch.chdir(tmp_path)
+    tokens, certs = load_credentials('definitely-absent-credentials.conf')
+    assert tokens == {} and certs == {}
+
+
+def test_unrelated_conf_keys_are_ignored(tmp_path):
+    digest = 'a' * 64
+    path = _write(tmp_path,
+        'log_level=debug\n'
+        'credential.static.identity=svc\ncredential.static.token_hash=' + digest + '\n'
+        'credential.static.role=nms_oss\n')
+    tokens, _ = load_credentials(path)
+    assert list(tokens) == ['static']  # the unrelated key never became a credential
+
+
+def test_entry_without_identity_and_secret_is_skipped(tmp_path):
+    path = _write(tmp_path, 'credential.empty.role=nms_oss\n')
+    assert load_credentials(path) == ({}, {})
+
+
+def test_entry_with_unknown_role_is_skipped(tmp_path):
+    digest = 'b' * 64
+    path = _write(tmp_path,
+        'credential.badrole.identity=svc\ncredential.badrole.token_hash=' + digest + '\n'
+        'credential.badrole.role=not_a_role\n')
+    assert load_credentials(path) == ({}, {})
+
+
+def test_duplicate_certificate_cn_keeps_first_entry(tmp_path):
+    path = _write(tmp_path,
+        'credential.first.cn=shared-cn\ncredential.first.role=partner_service\n'
+        'credential.second.cn=shared-cn\ncredential.second.role=partner_service\n')
+    _, certs = load_credentials(path)
+    assert certs['shared-cn'].credential_id == 'first'

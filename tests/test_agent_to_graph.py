@@ -19,11 +19,12 @@
 Tests for agent_to_graph.watcher.agent2graph.
 """
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from neo4j.graph import Graph, Node, Relationship
 
+from agent_registry.agent_to_graph.agent import list_agents
 from agent_registry.agent_to_graph.watcher import (
     agent2graph,
     process,
@@ -508,3 +509,31 @@ class TestUpdateRelationship:
         created = result["create_relationships"][0]
         assert created._start_node is agent
         assert created._end_node is role
+
+
+class TestListAgents:
+    """agent_to_graph.agent.list_agents must query the registry instance's
+    exact-match finder (no vectordb) and degrade to an empty list on failure."""
+
+    def test_returns_registry_exact_matches_with_filters(self):
+        registry = MagicMock()
+        registry.find_exact.return_value = ["card-a", "card-b"]
+        with patch('agent_registry.registry_instance.get_registry', return_value=registry):
+            result = list_agents(name="card-a", organization="org-x")
+
+        assert result == ["card-a", "card-b"]
+        registry.find_exact.assert_called_once_with(
+            name="card-a", organization="org-x", use_vectordb=False)
+
+    def test_filters_are_optional(self):
+        registry = MagicMock()
+        registry.find_exact.return_value = []
+        with patch('agent_registry.registry_instance.get_registry', return_value=registry):
+            assert list_agents() == []
+        registry.find_exact.assert_called_once_with(
+            name=None, organization=None, use_vectordb=False)
+
+    def test_registry_failure_degrades_to_empty_list(self):
+        with patch('agent_registry.registry_instance.get_registry',
+                   side_effect=RuntimeError("registry down")):
+            assert list_agents() == []

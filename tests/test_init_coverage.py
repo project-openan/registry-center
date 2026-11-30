@@ -598,7 +598,7 @@ class TestPathValidation:
     def test_stat_error_is_reported(self, wizard, tmp_path, monkeypatch):
         """TC-INIT-020 | 无法读取权限时返回失败并携带底层原因
 
-        输入: monkeypatch os.stat 抛 PermissionError("denied")
+        输入: monkeypatch os.stat 仅对目标 key 抛 PermissionError("denied")
         预期输出: (False, "Cannot read file permissions: denied")
         断言点: 是否通过；消息内容
         防回归: 若异常未被捕获，权限读取失败会让向导崩溃而不是提示，本用例失败
@@ -613,6 +613,10 @@ class TestPathValidation:
                 raise PermissionError("denied")
             return real_stat(path, *args, **kwargs)
 
+        # Faked posix mode bypasses the nt early-return so the POSIX permission
+        # contract stays exercised on Windows; only the target file fails, and
+        # every other stat delegates to the original (a bare lambda without
+        # **kwargs once crashed pytest itself via pathlib's follow_symlinks).
         monkeypatch.setattr(init_module.os, "name", "posix")
         monkeypatch.setattr(init_module.os, "stat", _denied)
 

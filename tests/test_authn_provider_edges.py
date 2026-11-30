@@ -34,7 +34,7 @@ from agent_registry.integration.authn import (
 from agent_registry.integration.credentials import CredentialEntry
 from common.util.authenticate_util import (
     AUTH_METHOD_OAUTH2_INTROSPECTION, AuthFailureReason, AuthenticationError,
-    CallerRole,
+    CallerRole, CallerType, Principal,
 )
 
 _FAIL_DETAIL = "Authentication failed"
@@ -363,3 +363,16 @@ class TestStaticBearerProviderKeyMismatch:
         p = await provider.authenticate(Credential("bearer", "secret-token"),
                                         AuthenticationContext("ip"))
         assert p.subject == "service"
+
+
+class TestPrincipalIntegrationFlag:
+    """is_integration() is the gate deciding which port's policy applies."""
+
+    def test_integration_caller_type_is_reported(self):
+        principal = Principal(client_ip="10.1.1.9", identity="svc_app",
+                              caller_type=CallerType.INTEGRATION)
+        assert principal.is_integration() is True
+
+    def test_legacy_principal_defaults_to_internal(self):
+        # client_ip alone (legacy constructor form) is never "integration".
+        assert Principal(client_ip="1.2.3.4").is_integration() is False

@@ -1066,3 +1066,31 @@ class TestCertValidator:
         assert result.is_valid is False
         assert "key algorithm or length does not meet requirements" in result.message
         assert '"ssl_keyfile"' in result.message
+
+
+class TestConfObjCrlList:
+    def test_get_crl_list_without_loaded_crl_is_empty(self):
+        """TC-CERT-059 | 未载入 CRL 时 get_crl_list 返回空列表
+
+        输入: ConfObj.as_object({})（crl_list_data 保持 None）
+        预期输出: []
+        断言点: 返回值等于空列表
+        防回归: 若把 None 当作可迭代对象，审计展示路径会抛 TypeError，本用例失败
+        """
+        conf = ConfObj.as_object({})
+
+        assert conf.get_crl_list() == []
+
+    def test_get_crl_list_returns_hex_serials_of_revoked_entries(self, pki):
+        """TC-CERT-060 | get_crl_list 把每个吊销条目序列号转成 hex 字符串
+
+        输入: crl_list_data = parse_crl_list(revocationlist.crl)
+        预期输出: 与 CRL 吊销条目序列号一一对应的 hex 串列表
+        断言点: 列表内容与顺序（按 CRL 迭代序）
+        防回归: 若序列号转换（hex()）被改坏，审计记录里的吊销项无法与证书对应，本用例失败
+        """
+        crl = cert_parser.parse_crl_list(str(pki["crl"]))
+        conf = ConfObj.as_object({})
+        conf.crl_list_data = crl
+
+        assert conf.get_crl_list() == [hex(entry.serial_number) for entry in crl]

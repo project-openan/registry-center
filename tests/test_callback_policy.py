@@ -28,6 +28,14 @@ def test_business_can_explicitly_authorize_an_internal_callback():
     validate_callback_destination('https://10.0.0.8/hook', {'broadcast.callback.allowlist': '10.0.0.8'})
 
 
+def test_port_zero_is_rejected_even_when_https():
+    # Port 0 is the only value that survives urlsplit and must be caught by
+    # the explicit range check instead of silently passing the policy gate.
+    with pytest.raises(ValueError, match='Invalid callback port'):
+        validate_callback_destination('https://operator.example:0/hook',
+                                     {'broadcast.callback.allowlist': 'operator.example'})
+
+
 @pytest.mark.asyncio
 async def test_revoked_persisted_destination_makes_no_request(monkeypatch):
     monkeypatch.setattr('agent_registry.broadcast.callback_policy.get_conf', lambda: {})
