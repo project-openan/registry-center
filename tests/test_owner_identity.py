@@ -46,9 +46,12 @@ from agent_registry import server as server_mod
 from agent_registry.identity import (
     CERTIFICATE,
     NONE,
+    TOKEN,
     TRUSTED_PROXY,
     cn_from_peer_cert,
+    describe_identity_configuration,
     direct_peer_ip,
+    identity_configuration_warnings,
     identity_mode,
     install_tls_peer_cert_injection,
     resolve_caller_identity,
@@ -553,3 +556,109 @@ class TestStrictStartupIdentity:
                   'owner.identity.mode': NONE}
 
         assert strict_startup_failures(config) == []
+
+
+class TestPeerCertEdgeShapes:
+    """Peer-certificate shapes the TLS layer can hand over must never crash
+    the resolver nor invent a CN."""
+
+    def test_certificate_dict_without_cn_yields_no_identity(self):
+        cert = {"subject": ((("organizationName", "Org"),),)}
+        assert cn_from_peer_cert(cert) is None
+
+    def test_unsupported_peer_cert_type_yields_no_identity(self):
+        assert cn_from_peer_cert(12345) is None
+
+    def test_direct_peer_accepts_plain_string(self):
+        assert direct_peer_ip({"tls_direct_peer": "10.9.8.7"}) == "10.9.8.7"
+
+    def test_missing_direct_peer_yields_none(self):
+        assert direct_peer_ip({}) is None
+
+
+class TestTokenModeResolution:
+
+    def test_token_mode_without_principal_is_fail_closed(self):
+        config = dict(BASE_CONFIG, **{"owner.identity.mode": TOKEN})
+        identity = resolve_caller_identity(_request(), config)
+        assert identity.source == TOKEN
+        assert identity.verified is False
+        assert 'no authenticated token principal' in identity.detail
+
+    def test_token_mode_uses_authenticated_principal_identity(self):
+        # The token principal was authenticated by the integration listener;
+        # its identity (not any client-chosen value) becomes the owner anchor.
+        from common.util.authenticate_util import Principal
+        request = _request()
+        request.scope["registry_principal"] = Principal(
+            client_ip="10.1.1.9", identity="svc_app")
+        identity = resolve_caller_identity(
+            request, dict(BASE_CONFIG, **{"owner.identity.mode": TOKEN}))
+        assert (identity.owner, identity.source, identity.verified) == \
+            ("svc_app", TOKEN, True)
+
+    def test_trusted_proxy_header_without_usable_cn_is_fail_closed(self):
+        # A listed proxy that sends a header without a parseable CN must not
+        # promote an owner — fail closed instead of trusting raw bytes.
+        config = dict(BASE_CONFIG, **{"owner.identity.mode": TRUSTED_PROXY,
+                                      "owner.trusted.proxy.ips": "127.0.0.1"})
+        identity = resolve_caller_identity(
+            _request(headers={"X-SSL-Client-DN": "OU=engineers"}), config)
+        assert identity.verified is False
+        assert 'no usable' in identity.detail
+
+    def test_trusted_proxy_without_direct_peer_is_fail_closed(self):
+        # scope['client'] may show the forwarded address; without transport
+        # evidence the header must not be honoured.
+        config = dict(BASE_CONFIG, **{"owner.identity.mode": TRUSTED_PROXY,
+                                      "owner.trusted.proxy.ips": "127.0.0.1"})
+        identity = resolve_caller_identity(
+            _request(direct_peer=None, headers={"X-SSL-Client-DN": "CN=agent-a"}),
+            config)
+        assert identity.verified is False
+        assert 'direct peer address unavailable' in identity.detail
+
+
+class TestDescribeIdentityConfiguration:
+    """The startup summary must name the active identity source and its knob."""
+
+    def test_certificate_mode_describes_verify_client(self):
+        assert describe_identity_configuration(
+            {"owner.identity.mode": CERTIFICATE, "verify_client": "false"}
+        ) == 'owner identity source: certificate (verify_client=false)'
+
+    def test_trusted_proxy_mode_lists_sorted_ips(self):
+        desc = describe_identity_configuration(
+            {"owner.identity.mode": TRUSTED_PROXY,
+             "owner.trusted.proxy.ips": "10.0.0.2, 10.0.0.1"})
+        assert 'trusted_proxy=10.0.0.1,10.0.0.2' in desc
+
+    def test_trusted_proxy_without_ips_reports_unset(self):
+        desc = describe_identity_configuration({"owner.identity.mode": TRUSTED_PROXY})
+        assert 'trusted_proxy=<unset>' in desc
+
+    def test_token_mode_describes_provider_policy(self):
+        desc = describe_identity_configuration({"owner.identity.mode": TOKEN})
+        assert 'owner identity source: token' in desc
+        assert 'standards-first authentication provider' in desc
+
+    def test_none_mode_describes_no_verifiable_source(self):
+        desc = describe_identity_configuration({"owner.identity.mode": NONE})
+        assert 'owner identity source: none' in desc
+        assert 'no verifiable identity source' in desc
+
+
+class TestIsolationWarnings:
+
+    def test_trusted_proxy_without_ips_warns_every_header_is_ignored(self):
+        warnings = identity_configuration_warnings(
+            {"owner.isolation.enabled": "true", "owner.identity.mode": TRUSTED_PROXY})
+        assert len(warnings) == 1
+        assert 'owner.trusted.proxy.ips is empty' in warnings[0]
+
+    def test_token_mode_with_mtls_auth_warns(self):
+        warnings = identity_configuration_warnings(
+            {"owner.isolation.enabled": "true", "owner.identity.mode": TOKEN,
+             "integration.auth.mode": "mtls"})
+        assert len(warnings) == 1
+        assert 'token provider' in warnings[0]

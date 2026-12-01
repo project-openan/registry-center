@@ -18,6 +18,7 @@
 import pytest
 from unittest.mock import MagicMock, patch
 
+from common.llm import llm as llm_factory
 from common.llm.config.llm_config import ModelConfig, get_model_config
 from common.llm.provider.auth_strategies import AUTH_STRATEGIES, _build_aoc_signed_headers
 from common.llm.provider.generic_llm import GenericLLM
@@ -452,3 +453,93 @@ class TestInstanceReuse:
             llm.ask_llm("a")
             llm.ask_llm("b")
             assert mock_client.post.call_count == 2
+
+
+# ── common/llm/llm.py capability factory ──
+
+class TestLlmFactory:
+    """The capability factory caches one GenericLLM per capability and fails
+    closed with a clear error when a capability has no model configured."""
+
+    FACTORY_CONFIG = ModelConfig(
+        description="factory chat", model="factory-chat",
+        url="http://localhost:9/v1/chat")
+
+    @pytest.fixture
+    def factory_state(self):
+        # The factory keeps process-wide singletons; isolate per test.
+        saved = dict(llm_factory._instances)
+        llm_factory._instances.clear()
+        yield
+        llm_factory._instances.clear()
+        llm_factory._instances.update(saved)
+
+    def test_unconfigured_capability_raises_value_error(self, factory_state):
+        with patch('common.llm.llm.get_model_config', return_value=None):
+            with pytest.raises(ValueError,
+                               match="No model configured for capability 'chat'"):
+                llm_factory.get_llm_instance('chat')
+
+    def test_configured_capability_builds_generic_llm(self, factory_state):
+        with patch('common.llm.llm.get_model_config', return_value=self.FACTORY_CONFIG):
+            llm = llm_factory.get_llm_instance('chat')
+        assert isinstance(llm, GenericLLM)
+        assert llm.to_dict()["name"] == "factory chat"
+
+    def test_instance_is_cached_per_capability(self, factory_state):
+        with patch('common.llm.llm.get_model_config',
+                   return_value=self.FACTORY_CONFIG) as config_lookup:
+            first = llm_factory.get_llm_instance('chat')
+            second = llm_factory.get_llm_instance('chat')
+        assert first is second
+        assert config_lookup.call_count == 1  # config read once, then cached
+
+    def test_embed_and_rerank_use_their_own_capability(self, factory_state):
+        with patch('common.llm.llm.get_model_config',
+                   return_value=self.FACTORY_CONFIG) as config_lookup:
+            embed = llm_factory.get_embed_instance()
+            rerank = llm_factory.get_rerank_instance()
+        assert [call.args[0] for call in config_lookup.call_args_list] == ['embed', 'rerank']
+        assert embed is not rerank
+
+
+class TestDeepReplaceScalarAndStructuredValues:
+    """_deep_replace: a full-placeholder returns the value unchanged, while an
+    embedded placeholder is serialised (lists/dicts as JSON, bools lowercase,
+    other scalars via str())."""
+
+    def test_list_value_is_returned_for_full_placeholder(self):
+        llm = GenericLLM({**RERANK_CONFIG,
+                          "body": {"query": "$QUERY", "documents": "$DOCUMENTS"}})
+        body = llm._render_body(query="q", documents=["d1", "d2"])
+        assert body["documents"] == ["d1", "d2"]
+
+    def test_list_value_embedded_in_text_is_serialised_as_json(self):
+        cfg = {**RERANK_CONFIG,
+               "body": {"query": "$QUERY", "documents": "docs=$DOCUMENTS"}}
+        body = GenericLLM(cfg)._render_body(query="q", documents=["d1", "d2"])
+        assert body["documents"] == 'docs=["d1", "d2"]'
+
+    def test_bool_value_embedded_in_text_is_rendered_lowercase(self):
+        cfg = {**CHAT_CONFIG,
+               "body": {"model": "$MODEL", "think": "mode=$ENABLE_THINKING"}}
+        assert GenericLLM(cfg)._render_body(prompt="hi")["think"] == "mode=true"
+        cfg["enable_thinking"] = False
+        assert GenericLLM(cfg)._render_body(prompt="hi")["think"] == "mode=false"
+
+    def test_int_value_embedded_in_text_is_rendered_as_string(self):
+        cfg = {**CHAT_CONFIG, "body": {"model": "$MODEL", "max": "calls=$MAX"}}
+        body = GenericLLM(cfg)._render_body(prompt="hi", max=8)
+        assert body["max"] == "calls=8"
+
+    def test_extract_returns_none_when_path_hits_a_scalar(self):
+        llm = GenericLLM(CHAT_CONFIG)  # answer path: choices[0].message.content
+        # 'message' resolves to a scalar, so the remaining segment cannot be looked up
+        assert llm._extract({"choices": [{"message": "plain text"}]}, "answer") is None
+
+    def test_non_string_template_values_pass_through_unchanged(self):
+        # A literal non-string value in the body template (e.g. an int) is
+        # forwarded as-is; only $-placeholders are substituted.
+        cfg = {**CHAT_CONFIG, "body": {"model": "$MODEL", "seed": 42}}
+        body = GenericLLM(cfg)._render_body(prompt="hi")
+        assert body["seed"] == 42

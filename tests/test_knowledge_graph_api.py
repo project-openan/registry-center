@@ -743,3 +743,259 @@ class TestImportExportEndpoints:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+# ---------------------------------------------------------------------------
+# Edge branches: filters, bulk/import validation, driver lifecycle, sync.
+# All Neo4j access stays behind the injected driver boundary.
+# ---------------------------------------------------------------------------
+
+NODE_RECORD = {'id': 'node-1', 'labels': ['Person'], 'properties': {'name': 'n1'}}
+REL_RECORD = {'id': 'rel-1', 'type': 'KNOWS', 'startNodeId': 'node-1',
+              'endNodeId': 'node-2', 'properties': {'since': 2024}}
+
+
+def _session_with(mock_neo4j_driver, run_results):
+    """Configure the mocked session to hand back one result per query."""
+    session = mock_neo4j_driver.session.return_value.__enter__.return_value
+    session.run.side_effect = list(run_results)
+    return session
+
+
+def _count(total):
+    counter = MagicMock()
+    counter.single.return_value = {'count': total}
+    return counter
+
+
+def _records(*records):
+    result = MagicMock()
+    result.__iter__ = MagicMock(return_value=iter(records))
+    return result
+
+
+def _single(record):
+    result = MagicMock()
+    result.single.return_value = record
+    return result
+
+
+def _error_detail(response):
+    """HTTPExceptions are reshaped by the server's exception handler."""
+    return response.json()["errors"]["error"][0]["errorMessage"]
+
+
+class TestKnowledgeGraphEdgeBranches:
+
+    def test_list_nodes_with_label_filter_uses_label_queries(self, client, mock_neo4j_driver):
+        session = _session_with(mock_neo4j_driver, [_records(NODE_RECORD), _count(1)])
+
+        response = client.get("/rest/v1/registry-center/knowledge-graph/nodes?label=Person")
+
+        assert response.status_code == 200
+        assert response.json()["data"][0]["id"] == "node-1"
+        assert "MATCH (n:Person)" in session.run.call_args_list[0].args[0]
+        assert "MATCH (n:Person)" in session.run.call_args_list[1].args[0]
+
+    def test_invalid_label_is_rejected_before_touching_neo4j(self, client, mock_neo4j_driver):
+        response = client.post("/rest/v1/registry-center/knowledge-graph/nodes",
+                               json={"labels": ["bad label"], "properties": {"name": "n"}})
+        assert response.status_code == 422
+        assert "Invalid label" in _error_detail(response)
+
+    def test_create_node_requires_properties(self, client, mock_neo4j_driver):
+        response = client.post("/rest/v1/registry-center/knowledge-graph/nodes",
+                               json={"labels": ["Person"]})
+        assert response.status_code == 400
+        assert "Properties are required" in _error_detail(response)
+
+    def test_create_node_returns_500_when_neo4j_returns_no_record(self, client, mock_neo4j_driver):
+        _session_with(mock_neo4j_driver, [_single(None)])
+        response = client.post("/rest/v1/registry-center/knowledge-graph/nodes",
+                               json={"labels": ["Person"], "properties": {"name": "n"}})
+        assert response.status_code == 500
+
+    def test_list_relationships_with_type_filter(self, client, mock_neo4j_driver):
+        session = _session_with(mock_neo4j_driver, [_records(REL_RECORD), _count(1)])
+
+        response = client.get(
+            "/rest/v1/registry-center/knowledge-graph/relationships?type=KNOWS")
+
+        assert response.status_code == 200
+        assert response.json()["data"][0]["type"] == "KNOWS"
+        assert "-[r:KNOWS]->" in session.run.call_args_list[0].args[0]
+
+    def test_create_relationship_requires_non_empty_type(self, client, mock_neo4j_driver):
+        response = client.post("/rest/v1/registry-center/knowledge-graph/relationships",
+                               json={"type": "", "startNodeId": "n1", "endNodeId": "n2"})
+        assert response.status_code == 400
+        assert "cannot be empty" in _error_detail(response)
+
+    def test_create_relationship_reports_missing_start_node(self, client, mock_neo4j_driver):
+        _session_with(mock_neo4j_driver, [_single(None)])
+        response = client.post("/rest/v1/registry-center/knowledge-graph/relationships",
+                               json={"type": "KNOWS", "startNodeId": "gone", "endNodeId": "n2"})
+        assert response.status_code == 400
+        assert "Start node not found" in _error_detail(response)
+
+    def test_create_relationship_reports_missing_end_node(self, client, mock_neo4j_driver):
+        _session_with(mock_neo4j_driver, [_single({'n': 1}), _single(None)])
+        response = client.post("/rest/v1/registry-center/knowledge-graph/relationships",
+                               json={"type": "KNOWS", "startNodeId": "n1", "endNodeId": "gone"})
+        assert response.status_code == 400
+        assert "End node not found" in _error_detail(response)
+
+    def test_create_relationship_returns_500_when_neo4j_returns_no_record(self, client, mock_neo4j_driver):
+        _session_with(mock_neo4j_driver, [_single({'n': 1}), _single({'n': 2}), _single(None)])
+        response = client.post("/rest/v1/registry-center/knowledge-graph/relationships",
+                               json={"type": "KNOWS", "startNodeId": "n1", "endNodeId": "n2"})
+        assert response.status_code == 500
+
+    @pytest.mark.parametrize("payload,detail", [
+        ({}, "Nodes array is required"),
+        ({"nodes": []}, "Nodes array is required"),
+        ({"nodes": [{"labels": ["A"], "properties": {}}] * 1001}, "Maximum 1000"),
+        ({"nodes": [{"labels": [], "properties": {}}]}, "at least one label"),
+    ])
+    def test_bulk_nodes_validation(self, client, mock_neo4j_driver, payload, detail):
+        response = client.post("/rest/v1/registry-center/knowledge-graph/bulk/nodes",
+                               json=payload)
+        assert response.status_code == 400
+        assert detail in _error_detail(response)
+
+    @pytest.mark.parametrize("payload,detail", [
+        ({}, "Relationships array is required"),
+        ({"relationships": []}, "Relationships array is required"),
+        ({"relationships": [{"type": "K", "startNodeId": "a", "endNodeId": "b"}] * 1001},
+         "Maximum 1000"),
+        ({"relationships": [{"type": "K", "startNodeId": "a"}]}, "Missing required field"),
+    ])
+    def test_bulk_relationships_validation(self, client, mock_neo4j_driver, payload, detail):
+        response = client.post("/rest/v1/registry-center/knowledge-graph/bulk/relationships",
+                               json=payload)
+        assert response.status_code == 400
+        assert detail in _error_detail(response)
+
+    def test_bulk_relationships_reports_missing_node(self, client, mock_neo4j_driver):
+        _session_with(mock_neo4j_driver, [_single(None)])
+        response = client.post("/rest/v1/registry-center/knowledge-graph/bulk/relationships",
+                               json={"relationships": [{"type": "KNOWS", "startNodeId": "gone",
+                                                        "endNodeId": "gone"}]})
+        assert response.status_code == 400
+        assert "Node not found: gone" in _error_detail(response)
+
+    @pytest.mark.parametrize("payload,detail", [
+        ({"relationships": []}, "Nodes array is required"),
+        ({"nodes": []}, "Relationships array is required"),
+    ])
+    def test_import_requires_nodes_and_relationships(self, client, mock_neo4j_driver,
+                                                     payload, detail):
+        response = client.post("/rest/v1/registry-center/knowledge-graph/import", json=payload)
+        assert response.status_code == 400
+        assert detail in _error_detail(response)
+
+    def test_import_records_per_item_errors_instead_of_failing(self, client, mock_neo4j_driver):
+        # both items carry invalid identifiers: every error is reported once
+        payload = {
+            "nodes": [{"labels": ["bad label"], "properties": {}}],
+            "relationships": [{"type": "bad type", "startNodeId": "n1", "endNodeId": "n2"}],
+        }
+        response = client.post("/rest/v1/registry-center/knowledge-graph/import", json=payload)
+        assert response.status_code == 422
+        body = response.json()
+        assert body["success"] is False
+        assert len(body["data"]["errors"]) == 2
+        assert body["data"]["nodesCreated"] == 0
+        assert body["data"]["relationshipsCreated"] == 0
+
+    def test_export_with_label_filter_queries_label_subgraph(self, client, mock_neo4j_driver):
+        session = _session_with(mock_neo4j_driver, [_records(NODE_RECORD), _records(REL_RECORD)])
+
+        response = client.get("/rest/v1/registry-center/knowledge-graph/export?filter=label%3DPerson")
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["data"]["nodes"][0]["id"] == "node-1"
+        assert body["data"]["relationships"][0]["type"] == "KNOWS"
+        assert "MATCH (n:`Person`)" in session.run.call_args_list[0].args[0]
+
+    def test_export_with_property_filter_queries_property_subgraph(self, client, mock_neo4j_driver):
+        session = _session_with(mock_neo4j_driver, [_records(NODE_RECORD), _records(REL_RECORD)])
+
+        response = client.get(
+            "/rest/v1/registry-center/knowledge-graph/export?filter=property%3Dname%3An1")
+
+        assert response.status_code == 200
+        assert response.json()["data"]["nodes"][0]["id"] == "node-1"
+        assert "WHERE n.`name` = $propValue" in session.run.call_args_list[0].args[0]
+
+    def test_export_property_filter_requires_key_and_value(self, client, mock_neo4j_driver):
+        response = client.get(
+            "/rest/v1/registry-center/knowledge-graph/export?filter=property%3Dname")
+        assert response.status_code == 422
+        assert "key:value" in _error_detail(response)
+
+    def test_sync_endpoint_returns_plan(self, client):
+        with patch('agent_registry.knowledge_graph_api.router.process',
+                   return_value={"create_nodes": 3, "delete_nodes": 1}):
+            response = client.get("/rest/v1/registry-center/knowledge-graph/sync")
+        assert response.status_code == 200
+        assert response.json() == {"success": True,
+                                   "data": {"create_nodes": 3, "delete_nodes": 1}}
+
+    def test_sync_endpoint_reports_failures_as_500(self, client):
+        with patch('agent_registry.knowledge_graph_api.router.process',
+                   side_effect=RuntimeError('neo4j unreachable')):
+            response = client.get("/rest/v1/registry-center/knowledge-graph/sync")
+        assert response.status_code == 500
+        assert "neo4j unreachable" in _error_detail(response)
+
+    def test_driver_is_created_once_and_closed_explicitly(self, monkeypatch):
+        monkeypatch.setattr(kg_router_module, '_neo4j_driver', None)
+        monkeypatch.setattr(kg_router_module, 'PERSISTENCE_CONF',
+                            {'neo4j.uri': 'bolt://neo4j:7687', 'neo4j.username': 'neo4j',
+                             'neo4j.password': 'unit-test-secret'})
+        with patch('agent_registry.knowledge_graph_api.router.GraphDatabase.driver') as factory:
+            first = kg_router_module.get_neo4j_driver()
+            second = kg_router_module.get_neo4j_driver()
+
+            assert first is second
+            assert factory.call_count == 1  # driver is cached
+            factory.assert_called_once_with('bolt://neo4j:7687', auth=('neo4j', 'unit-test-secret'))
+
+            kg_router_module.close_neo4j_driver()
+            assert kg_router_module._neo4j_driver is None
+            factory.return_value.close.assert_called_once()
+
+    def test_driver_without_configured_password_is_refused(self, monkeypatch):
+        monkeypatch.setattr(kg_router_module, '_neo4j_driver', None)
+        monkeypatch.setattr(kg_router_module, 'PERSISTENCE_CONF', {'neo4j.uri': 'bolt://neo4j:7687'})
+        with pytest.raises(Exception) as exc:
+            kg_router_module.get_neo4j_driver()
+        assert "credentials are not configured" in str(getattr(exc.value, 'detail', exc.value))
+
+    def test_verified_tls_identity_supplies_the_operator(self, monkeypatch):
+        """No authenticated principal (anonymous auth handler): a verified TLS
+        peer certificate CN is still accepted as the graph operator."""
+        from fastapi.testclient import TestClient as _TC
+        monkeypatch.setattr(kg_router_module, 'get_conf', lambda: {
+            'knowledge_graph.enabled': 'true', 'knowledge_graph.allowed.owners': 'graph-admin'})
+        monkeypatch.setitem(HandlerRegistry._instances, InterfaceType.AUTHENTICATE.value,
+                            MagicMock(handle=AsyncMock(return_value=Principal('127.0.0.1'))))
+        driver = MagicMock()
+        session = MagicMock()
+        # /nodes issues a node query and a count query
+        session.run.side_effect = [_records(), _count(0)]
+        driver.session.return_value.__enter__.return_value = session
+        monkeypatch.setattr(kg_router_module, 'get_neo4j_driver', lambda: driver)
+        peer_cert = {"subject": ((("commonName", "graph-admin"),),)}
+
+        async def wrapped(scope, receive, send):
+            if scope["type"] == "http":
+                scope["tls_peer_cert"] = peer_cert
+                scope["tls_direct_peer"] = ("127.0.0.1", 40000)
+            await app(scope, receive, send)
+
+        with _TC(wrapped) as tls_client:
+            response = tls_client.get("/rest/v1/registry-center/knowledge-graph/nodes?limit=1")
+        assert response.status_code == 200

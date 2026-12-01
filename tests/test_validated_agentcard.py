@@ -19,10 +19,26 @@ import pytest
 from unittest.mock import Mock, MagicMock, patch
 from fastapi import HTTPException, status
 
+from a2a.types import (
+    AgentExtension,
+    AgentInterface,
+    AgentProvider,
+    AgentSkill,
+    AgentCapabilities,
+)
+
 from agent_registry.model.validated_agentcard import (
     check_blacklist,
+    validate_default_input_modes,
+    validate_default_output_modes,
     validate_description,
+    validate_name,
+    validate_provider,
     validate_skills,
+    validate_status,
+    validate_supported_interfaces,
+    validate_capabilities,
+    validate_version,
     DESCRIPTION_MAX_LENGTH,
     MAX_NUMBER_OF_SKILLS,
     SKILL_MAX_LENGTH
@@ -487,3 +503,118 @@ class TestEdgeCases:
         for keyword in skill_keywords:
             with pytest.raises(HTTPException):
                 check_blacklist(keyword, DANGEROUS_SKILL_BLACKLIST_CN, "test")
+
+
+class TestFieldBoundaryValidation:
+    """Per-field boundary and format rules (proto payloads, plain containers)."""
+
+    def test_name_over_100_characters_is_rejected(self):
+        with pytest.raises(HTTPException) as exc:
+            validate_name("a" * 101)
+        assert "maximum of 100 characters" in exc.value.detail
+
+    def test_version_over_50_characters_is_rejected(self):
+        with pytest.raises(HTTPException) as exc:
+            validate_version("v" * 51)
+        assert "maximum of 50 characters" in exc.value.detail
+
+    def test_supported_interface_url_length_is_capped(self):
+        interface = AgentInterface(url="https://" + "a" * 1100 + ".com")
+        with pytest.raises(HTTPException) as exc:
+            validate_supported_interfaces([interface])
+        assert "maximum of 1024 characters" in exc.value.detail
+
+    def test_supported_interface_url_must_be_a_web_url(self):
+        interface = AgentInterface(url="not a url at all")
+        with pytest.raises(HTTPException) as exc:
+            validate_supported_interfaces([interface])
+        assert "valid web URL" in exc.value.detail
+
+    def test_too_many_default_input_modes_is_rejected(self):
+        modes = ["text/plain"] * 101
+        with pytest.raises(HTTPException) as exc:
+            validate_default_input_modes(modes)
+        assert "maximum of 100 params" in exc.value.detail
+
+    def test_oversized_input_mode_is_rejected(self):
+        with pytest.raises(HTTPException) as exc:
+            validate_default_input_modes(["x" * 101])
+        assert "must not exceed 100 characters" in exc.value.detail
+
+    def test_input_mode_with_dangerous_character_is_rejected(self):
+        with pytest.raises(HTTPException) as exc:
+            validate_default_input_modes(["text\u2028plain"])
+        assert "invalid or dangerous characters" in exc.value.detail
+
+    def test_too_many_default_output_modes_is_rejected(self):
+        modes = ["text/plain"] * 101
+        with pytest.raises(HTTPException) as exc:
+            validate_default_output_modes(modes)
+        assert "maximum of 100 params" in exc.value.detail
+
+    def test_oversized_output_mode_is_rejected(self):
+        with pytest.raises(HTTPException) as exc:
+            validate_default_output_modes(["x" * 101])
+        assert "must not exceed 100 characters" in exc.value.detail
+
+    def test_output_mode_with_dangerous_character_is_rejected(self):
+        with pytest.raises(HTTPException) as exc:
+            validate_default_output_modes(["text\u200bplain"])
+        assert "invalid or dangerous characters" in exc.value.detail
+
+    def test_skill_json_over_4096_characters_is_rejected(self):
+        skill = AgentSkill(name="big-skill", description="x" * 5000)
+        with pytest.raises(HTTPException) as exc:
+            validate_skills([skill])
+        assert "maximum allowed length of 4096" in exc.value.detail
+
+    def test_more_than_10_capability_extensions_are_rejected(self):
+        capabilities = AgentCapabilities(
+            extensions=[AgentExtension(description="ext")] * 11)
+        with pytest.raises(HTTPException) as exc:
+            validate_capabilities(capabilities)
+        assert "can not exceed 10" in exc.value.detail
+
+    def test_oversized_capability_extension_is_rejected(self):
+        capabilities = AgentCapabilities(
+            extensions=[AgentExtension(description="x" * 600)])
+        with pytest.raises(HTTPException) as exc:
+            validate_capabilities(capabilities)
+        assert "maximum allowed length" in exc.value.detail
+
+    def test_provider_is_required(self):
+        with pytest.raises(HTTPException) as exc:
+            validate_provider(None)
+        assert "provider is required" in exc.value.detail
+
+    def test_provider_organization_must_be_non_empty(self):
+        with pytest.raises(HTTPException) as exc:
+            validate_provider(AgentProvider(organization="   "))
+        assert "organization is required" in exc.value.detail
+
+    def test_provider_organization_over_100_characters_is_rejected(self):
+        with pytest.raises(HTTPException) as exc:
+            validate_provider(AgentProvider(organization="o" * 101))
+        assert "maximum of 100 characters" in exc.value.detail
+
+    def test_provider_organization_with_dangerous_character_is_rejected(self):
+        with pytest.raises(HTTPException) as exc:
+            validate_provider(AgentProvider(organization="org\u2028name"))
+        assert "invalid or dangerous characters" in exc.value.detail
+
+    def test_provider_url_length_is_capped(self):
+        provider = AgentProvider(organization="Org", url="https://" + "a" * 1100 + ".com")
+        with pytest.raises(HTTPException) as exc:
+            validate_provider(provider)
+        assert "maximum of 1024 characters" in exc.value.detail
+
+    def test_provider_url_must_be_a_web_url(self):
+        provider = AgentProvider(organization="Org", url="not a url")
+        with pytest.raises(HTTPException) as exc:
+            validate_provider(provider)
+        assert "valid web URL" in exc.value.detail
+
+    def test_unknown_status_is_rejected(self):
+        with pytest.raises(HTTPException) as exc:
+            validate_status("flying")
+        assert "must be one of" in exc.value.detail

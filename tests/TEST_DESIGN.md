@@ -133,7 +133,7 @@ export MYSQL_TEST_HOST=127.0.0.1 MYSQL_TEST_PORT=3306 MYSQL_TEST_DB=registry_cen
 | `test_init_coverage.py` | TC-INIT-001…052 | 52 | 初始化向导与配置生成 |
 | `test_file_storage_coverage.py` | TC-STORE-101…142 | 41 | 文件后端（含并发/损坏文件） |
 | `test_health_store_coverage.py` | TC-STORE-001…030（内存心跳段） | 21 | 健康状态存储 |
-| `test_cert_coverage.py` | TC-CERT-001…058 | 53 | 证书解析与链校验 |
+| `test_cert_coverage.py` | TC-CERT-001…060 | 55 | 证书解析与链校验 |
 | `test_jwk_fetcher_coverage.py` | TC-JWK-001…035 | 35 | JWK 拉取与缓存 |
 | `test_vector_db_coverage.py` | TC-VEC-001…079 | 79 | Milvus 客户端全路径（mock） |
 | `test_graph_coverage.py` | TC-GRAPH-001…035 | 35 | Neo4j 路由封装（mock） |
@@ -145,6 +145,17 @@ export MYSQL_TEST_HOST=127.0.0.1 MYSQL_TEST_PORT=3306 MYSQL_TEST_DB=registry_cen
 | `test_broadcast_sql_coverage.py` | TC-DISP/MIG/SQLB/TAGH | 55 | Webhook 调度器（限流降级/重试/恢复/投递）、Milvus layer 迁移、SQL 后端 CRUD/事务分支、UDS tag handler 异常路径 |
 | `test_audit_auth_coverage.py` | TC-ASINK/AUD-1xx/VR/LIST/INT2/MAUTH/PKM2/ALOG2/SSL2 | 20 | 审计 MySQL sink 降级/重连、审计镜像、监听器门面、内部服务 accept 循环、主端口 Token 授权矩阵、剩余部分分支 |
 | `test_outbox_token_coverage.py` | TC-OBX/CLIC-1xx/START-1xx/TOKIAM-1xx/SMALL-1xx | 47 | outbox 三种持久化模式（聚合状态/剪枝/损坏行/唯一索引失败）、CLI 解析与补全/帮助格式化、启动内部服务与关停信号、IAM token 获取全分支、ban/jwks/signer/watcher/app_config/custom_handle/证书生成等零散缺口 |
+| `test_token_digest.py` | —（行为陈述命名） | 4 | token-digest CLI（HMAC 摘要生成，口令不落盘） |
+| `test_config_reader.py` | —（行为陈述命名） | 3 | `common/llm/config/config_reader.py` 配置读取定位 |
+| `test_persistence_connection.py` | —（行为陈述命名） | 6 | `persistence/connection.py` PG 引导（DDL 序列/自动提交/连接卫生，mock） |
+| `test_cipher_converter.py` | —（行为陈述命名） | 7 | IANA→OpenSSL 套件转换与跳过策略 |
+| `test_plugin_registry.py` | —（行为陈述命名） | 7 | `common/plugin_framework/registry.py` 注册/缓存实例化 |
+| `test_cert_cn_parser.py` | —（行为陈述命名） | 9 | 证书 subject CN 提取与格式校验 |
+| `test_validation_result.py` | —（行为陈述命名） | 1 | `ValidationResult` 可读渲染 |
+| `test_signature_storage.py` | —（行为陈述命名） | 11 | JWKS 存储路径（遍历防护/哈希布局/权限） |
+| `test_audit_logger.py` | —（行为陈述命名） | 8 | 审计日志 JSON-lines 写入与安全轮转（降级不抛） |
+| `test_jwk_provider.py` | —（行为陈述命名） | 6 | 证书→JWK 派生（kid/缓存/CertLoadError；EC 分支缺陷登记见 §10 追加） |
+| `test_subscription_stores.py` | —（行为陈述命名） | 7 | 订阅持久化三形态（memory/file/SQL-SQLite 代跑）+ 损坏文件降级 |
 
 ## 10. 缺陷修复记录（2026-11-20）
 
@@ -161,6 +172,13 @@ export MYSQL_TEST_HOST=127.0.0.1 MYSQL_TEST_PORT=3306 MYSQL_TEST_DB=registry_cen
 | DEFECT-CLI-2 | `cli/__main__.py` | Windows 无 pyreadline3 时的 `FakeReadline` 缺 `set_completer_delims`/`read_history_file` 等，`InteractiveCLI` 构造即崩 | 两处重复桩合并为一个完整 `FakeReadline`（补 4 个方法 + 历史接口）；TC-CLI-046/051 |
 
 回归保护：`tests/mutation_check.py` 覆盖 9 个变异点（MUT-001…009），其中 MUT-006…009 对应上述修复。
+
+### 10.1 疑似缺陷登记（2026-11-30 覆盖率轮，未修改产品代码）
+
+| 位置 | 现象 | 证据 |
+|---|---|---|
+| `agent_registry/agent_registry/jwk_provider.py::_public_key_to_jwk_dict` | EC 分支按 `public_key.__class__.__name__ == 'EllipticCurvePublicKey'` 判断，但 cryptography 的 EC 公钥类名实际是 `ECPublicKey`，分支永不可达：有效的 EC 后端证书会被拒绝为 "Unsupported key type: ECPublicKey"，`_ec_to_jwk_dict` 全部成为死代码 | `tests/test_jwk_provider.py::TestEcJwk::test_ec_certificate_currently_fails_with_unsupported_key_type` |
+| `common/cert/cert_cn_parser.py::extract_cn_from_subject` | `CN=([^,]+)` 不识别 RFC4514 转义，`CN=agent\,x` 的 CN 被截断为 `agent\`；后续 `replace('\,', ',')` 永远匹配不到 | `tests/test_cert_cn_parser.py::test_backslash_escape_inside_cn_is_not_special_to_the_simple_regex` |
 
 已知存量 lint（非本次引入，未处理）：`init.py` 未使用的 `getpass`/`logger` 导入、
 `cli/__main__.py` 未使用的 `CLI` 导入与 `except ImportError as e`、`file_storage.py` 两处 B007。

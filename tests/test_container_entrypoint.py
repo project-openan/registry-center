@@ -98,7 +98,8 @@ else:
             [bash, '-c', 'export PATH="$PROBE_BIN:/usr/bin:/bin:$PATH"; exec bash "$1" "${@:2}"',
              'probe', shell_path(bash, REPO / 'bin/entrypoint.sh'), *args],
             env=dict(env, **(changes or {})), stdin=subprocess.DEVNULL,
-            capture_output=True, text=True, timeout=30)
+            capture_output=True, text=True, timeout=30,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
         return result
     return run
 
@@ -246,7 +247,8 @@ def test_cloud_run_default_refuses_before_cloud_operations():
                "try {{ & '{script}' }} catch {{ $_.Exception.Message; exit 1 }}\n"
                ).format(script=str(REPO / 'deploy-all.ps1'))
     result = subprocess.run([powershell, '-NoProfile', '-NonInteractive', '-Command', command],
-                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
+                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20,
+                            creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
     assert result.returncode == 1
     assert 'cannot provide verified owner identities' in result.stdout
     assert '[1/5]' not in result.stdout

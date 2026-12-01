@@ -60,3 +60,36 @@ def test_other_io_failure_not_swallowed(monkeypatch):
     with pytest.raises(OSError) as exc:
         ssl_config._restrict_ssl_permissions('/mounted/secret', 0o600)
     assert exc.value.errno == errno.EIO
+
+
+class TestSetSslFolderPermissions:
+    """set_ssl_folder_permissions: the Linux hardening sweep runs only where
+    POSIX permissions mean anything; the walk covers the directory and files."""
+
+    def test_non_linux_platform_returns_before_touching_files(self, monkeypatch, tmp_path):
+        import platform
+        if platform.system().lower() == 'linux':
+            pytest.skip('Windows early-return branch only')
+        ssl_dir = tmp_path / 'ssl'
+        ssl_dir.mkdir()
+        target = ssl_dir / 'server.cer'
+        target.write_text('x', encoding='utf-8')
+        monkeypatch.setattr(ssl_config, 'SSL_PATH', str(ssl_dir))
+
+        ssl_config.set_ssl_folder_permissions()  # early return, nothing renamed
+
+        assert target.exists()
+
+    def test_linux_platform_hardens_directory_and_every_file(self, monkeypatch, tmp_path):
+        ssl_dir = tmp_path / 'ssl'
+        ssl_dir.mkdir()
+        targets = [ssl_dir / 'server.cer', ssl_dir / 'trust.cer']
+        for target in targets:
+            target.write_text('x', encoding='utf-8')
+        monkeypatch.setattr(ssl_config, 'SSL_PATH', str(ssl_dir))
+        monkeypatch.setattr(ssl_config.platform, 'system', lambda: 'Linux')
+
+        ssl_config.set_ssl_folder_permissions()
+
+        for target in targets:  # hardened in place, never moved/deleted
+            assert target.exists()

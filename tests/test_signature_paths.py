@@ -309,3 +309,24 @@ class TestSignaturePathRegressions:
             fetcher.fetch_jku_key.assert_awaited_once_with(BACKEND_KID, JKU)
         finally:
             server.app.dependency_overrides.clear()
+
+
+class TestPublicKeyManagerFailureModes:
+    """Backend key lookups must degrade to empty results (fail closed),
+    never raise into the signature-validation path."""
+
+    def test_absent_key_file_returns_empty_jwks_and_none_key(self, jwks_base):
+        manager = PublicKeyManager()
+        assert manager.get_all_public_keys(ORG, 'no-such-agent').keys == []
+        assert manager.get_public_key(ORG, 'no-such-agent', BACKEND_KID) is None
+
+    def test_traversal_organization_degrades_to_empty_jwks(self, jwks_base):
+        manager = PublicKeyManager()
+        assert manager.get_all_public_keys('../escape', AGENT).keys == []
+        assert manager.get_public_key('../escape', AGENT, BACKEND_KID) is None
+
+    def test_corrupted_jwks_file_degrades_to_empty_jwks(self, jwks_base):
+        org_dir = jwks_base / ORG
+        org_dir.mkdir(parents=True)
+        (org_dir / f'{AGENT}.json').write_text('{not json', encoding='utf-8')
+        assert PublicKeyManager().get_all_public_keys(ORG, AGENT).keys == []

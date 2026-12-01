@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """Shared connection-source contract; fixtures never use operator credentials."""
+import dataclasses
 import json
 import os
 from pathlib import Path
@@ -113,3 +114,86 @@ def test_all_templates_are_secret_free_and_runtime_profiles_ignored():
         assert "password" not in config and "token" not in config
     for filename in (".gitignore", ".dockerignore", ".gcloudignore"):
         assert "etc/conf/db/*.json" in (root / filename).read_text().splitlines()
+
+
+def _profile_with(defaults, **extra):
+    """Profile whose user/password come from env; extra knobs ride in defaults."""
+    base = DatabaseProfile(
+        defaults,
+        {"user": ("MYSQL_USER",)},
+        {"password": ("MYSQL_PASSWORD",)},
+        ("user", "password"))
+    return dataclasses.replace(base, **extra)
+
+
+def test_integer_field_may_be_absent(tmp_path, monkeypatch):
+    # An optional integer knob missing from the config is skipped, not an error.
+    profile = _profile_with({"host": "default"}, integers={"port": (1, 65535)})
+    monkeypatch.setenv("MYSQL_USER", "fixture")
+    monkeypatch.setenv("MYSQL_PASSWORD", "fixture")
+    result = load_profile("mysql", profile, tmp_path)
+    assert result["host"] == "default" and "port" not in result
+
+
+def test_path_field_must_be_a_string(tmp_path, monkeypatch):
+    profile = _profile_with({"socket": ""}, paths=("socket",))
+    write_config(tmp_path, {"user": "fixture", "socket": 123})
+    monkeypatch.setenv("MYSQL_PASSWORD", "fixture")
+    with pytest.raises(DatabaseConfigError, match="invalid socket"):
+        load_profile("mysql", profile, tmp_path)
+
+
+def test_relative_path_field_is_resolved_against_root(tmp_path, monkeypatch):
+    profile = _profile_with({"socket": ""}, paths=("socket",))
+    write_config(tmp_path, {"user": "fixture", "socket": "run/mysql.sock"})
+    monkeypatch.setenv("MYSQL_PASSWORD", "fixture")
+    result = load_profile("mysql", profile, tmp_path)
+    assert result["socket"] == str(tmp_path / "run" / "mysql.sock")
+
+
+def test_uri_with_embedded_credentials_is_rejected(tmp_path, monkeypatch):
+    profile = _profile_with({"uri": ""})
+    write_config(tmp_path, {"user": "fixture", "uri": "postgresql://user:pw@localhost/db"})
+    monkeypatch.setenv("MYSQL_PASSWORD", "fixture")
+    with pytest.raises(DatabaseConfigError, match="credentials in uri are not allowed"):
+        load_profile("mysql", profile, tmp_path)
+
+
+def test_malformed_uri_is_rejected(tmp_path, monkeypatch):
+    profile = _profile_with({"uri": ""})
+    write_config(tmp_path, {"user": "fixture", "uri": "postgresql://["})
+    monkeypatch.setenv("MYSQL_PASSWORD", "fixture")
+    with pytest.raises(DatabaseConfigError, match="invalid uri"):
+        load_profile("mysql", profile, tmp_path)
+
+
+def test_clean_uri_without_credentials_is_accepted(tmp_path, monkeypatch):
+    profile = _profile_with({"uri": ""})
+    write_config(tmp_path, {"user": "fixture", "uri": "postgresql://localhost:5432/registry"})
+    monkeypatch.setenv("MYSQL_PASSWORD", "fixture")
+    result = load_profile("mysql", profile, tmp_path)
+    assert result["uri"] == "postgresql://localhost:5432/registry"
+
+
+def test_uri_with_embedded_credentials_is_rejected(tmp_path, monkeypatch):
+    profile = _profile_with({"uri": ""})
+    write_config(tmp_path, {"user": "fixture", "uri": "postgresql://user:pw@localhost/db"})
+    monkeypatch.setenv("MYSQL_PASSWORD", "fixture")
+    with pytest.raises(DatabaseConfigError, match="credentials in uri are not allowed"):
+        load_profile("mysql", profile, tmp_path)
+
+
+def test_malformed_uri_is_rejected(tmp_path, monkeypatch):
+    profile = _profile_with({"uri": ""})
+    write_config(tmp_path, {"user": "fixture", "uri": "postgresql://["})
+    monkeypatch.setenv("MYSQL_PASSWORD", "fixture")
+    with pytest.raises(DatabaseConfigError, match="invalid uri"):
+        load_profile("mysql", profile, tmp_path)
+
+
+def test_clean_uri_without_credentials_is_accepted(tmp_path, monkeypatch):
+    profile = _profile_with({"uri": ""})
+    write_config(tmp_path, {"user": "fixture", "uri": "postgresql://localhost:5432/registry"})
+    monkeypatch.setenv("MYSQL_PASSWORD", "fixture")
+    result = load_profile("mysql", profile, tmp_path)
+    assert result["uri"] == "postgresql://localhost:5432/registry"

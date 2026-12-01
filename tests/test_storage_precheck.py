@@ -88,6 +88,29 @@ def test_verify_storage_ready_exits_on_init_failure(monkeypatch):
     assert excinfo.value.code == 1
 
 
+def test_verify_storage_ready_re_raises_system_exit(monkeypatch):
+    """A SystemExit from check_connection is a deliberate stop, not a failure
+    to diagnose — it must pass through untouched."""
+    storage = _FakeStorage(SystemExit(1))
+    monkeypatch.setattr("agent_registry.registry_instance.get_registry",
+                        lambda: _FakeRegistry(storage))
+    with pytest.raises(SystemExit):
+        verify_storage_ready()
+
+
+def test_verify_storage_ready_names_the_vector_database_on_failure(monkeypatch, loguru_caplog):
+    """use_vectordb=true: storage-mode diagnostics would mislead the operator."""
+    def boom():
+        raise RuntimeError("milvus down")
+    monkeypatch.setattr("agent_registry.registry_instance.get_registry", boom)
+    monkeypatch.setattr("agent_registry.config.USE_VECTORDB", True)
+    with pytest.raises(SystemExit) as excinfo:
+        verify_storage_ready()
+    assert excinfo.value.code == 1
+    assert "vectordb backend" in loguru_caplog.text
+    assert "Milvus" in loguru_caplog.text
+
+
 # ---------- vector-only mode warning ----------
 
 def test_vector_only_mode_warns_when_approval_is_enabled(monkeypatch, loguru_caplog):
@@ -204,6 +227,19 @@ def test_format_storage_error_describes_pg_target():
 def test_format_storage_error_handles_unknown_mode():
     msg = format_storage_error("weird-db", {}, RuntimeError("x"))
     assert "mode    : weird-db" in msg
+
+
+def test_format_storage_error_describes_gauss_target():
+    conf = {"gauss.host": "db.internal", "gauss.port": 5432,
+            "gauss.database": "registry_center", "gauss.username": "svc"}
+    msg = format_storage_error("gauss", conf, RuntimeError("x"))
+    assert "gaussdb://db.internal:5432/registry_center (user: svc)" in msg
+
+
+def test_format_storage_error_describes_sqlite_target(tmp_path):
+    msg = format_storage_error("sqlite", {"sqlite.path": str(tmp_path / "agents.db")},
+                               RuntimeError("x"))
+    assert str(tmp_path / "agents.db") in msg
 
 
 # ---------- check_connection implementations ----------

@@ -39,7 +39,10 @@ def extract_cn_from_subject(subject: str) -> Optional[str]:
     if not subject:
         return None
     
-    pattern = r'CN=([^,]+)'
+    # RFC4514-aware: an escaped comma (\,) is part of the CN value, a bare
+    # comma ends it. Match escaped pairs atomically so `[^,\\]` never stops
+    # inside the escape, then restore `\,` -> `,` after extraction.
+    pattern = r'CN=((?:[^,\\]|\\.)+)'
     match = re.search(pattern, subject)
     if match:
         cn_value = match.group(1).strip()

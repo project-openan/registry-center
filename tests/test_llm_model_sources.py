@@ -320,3 +320,67 @@ def test_legacy_common_config_models_yaml_still_supported(tmp_path, monkeypatch)
     assert model_sources_mod.resolve_model_file(source) == legacy_file
     configs = model_sources_mod.load_model_configs(source)
     assert configs["chat"]["model"] == "from-legacy"
+
+# ---------- registry/profile boundary edges ----------
+
+
+def test_duplicate_profile_registration_is_rejected():
+    register_profile('dup_probe', 'chat', lambda capability, get: {})
+    with pytest.raises(ValueError, match='Duplicate model profile'):
+        register_profile('dup_probe', 'chat', lambda capability, get: {})
+
+
+def test_unknown_provider_profile_is_rejected():
+    with pytest.raises(ValueError, match='No model profile'):
+        build_profile('no_such_provider', 'chat', lambda _field: None)
+
+
+def test_aoc_profile_without_credentials_is_rejected(tmp_path):
+    write_models(tmp_path, {'chat': chat(provider='aoc_signed', auth={'api_code': 'c'})})
+    with pytest.raises(ValueError, match='AOC profile requires'):
+        load_model_configs(EnvironmentSettingsSource(tmp_path / '.env'))
+
+
+def test_auth_must_be_a_mapping(tmp_path):
+    write_models(tmp_path, {'chat': chat(auth='oops')})
+    with pytest.raises(ValueError, match='auth must be a mapping'):
+        load_model_configs(EnvironmentSettingsSource(tmp_path / '.env'))
+
+
+def test_auth_field_name_must_be_an_identifier(tmp_path):
+    write_models(tmp_path, {'chat': chat(auth={1: 'x'})})
+    with pytest.raises(ValueError, match='invalid field name'):
+        load_model_configs(EnvironmentSettingsSource(tmp_path / '.env'))
+
+
+def test_auth_field_and_env_ref_are_mutually_exclusive(tmp_path):
+    write_models(tmp_path, {'chat': chat(auth={'api_code_env': 'KEY', 'api_code': 'v'})})
+    with pytest.raises(ValueError, match='mutually exclusive'):
+        load_model_configs(EnvironmentSettingsSource(tmp_path / '.env'))
+
+
+def test_auth_public_field_value_must_be_scalar(tmp_path):
+    write_models(tmp_path, {'chat': chat(auth={'api_code': ['x']})})
+    with pytest.raises(ValueError, match='must be a scalar'):
+        load_model_configs(EnvironmentSettingsSource(tmp_path / '.env'))
+
+
+def test_no_config_file_and_no_env_selection_returns_empty(monkeypatch, tmp_path):
+    # A checkout without any model definitions still boots; the factory then
+    # fails per capability instead of at import time.
+    monkeypatch.delenv('LLM_CONFIG_FILE', raising=False)
+    assert load_model_configs() == {}
+
+
+def test_top_level_must_be_a_single_models_mapping(tmp_path):
+    path = tmp_path / 'models.yaml'
+    path.write_text(yaml.safe_dump({'not_models': {}}), encoding='utf-8')
+    with pytest.raises(ValueError, match="expected a single 'models' mapping"):
+        load_model_configs(EnvironmentSettingsSource(tmp_path / '.env'), path)
+
+
+def test_models_must_be_a_mapping(tmp_path):
+    path = tmp_path / 'models.yaml'
+    path.write_text(yaml.safe_dump({'models': []}), encoding='utf-8')
+    with pytest.raises(ValueError, match="'models' must be a mapping"):
+        load_model_configs(EnvironmentSettingsSource(tmp_path / '.env'), path)

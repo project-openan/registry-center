@@ -545,6 +545,94 @@ class TestEventBusListeners:
         assert event.data["name"] == "a"
 
 
+class _ExplodingDispatcher:
+    """Dispatcher boundary stub: selected calls explode, calls are counted."""
+
+    def __init__(self, fail_submit=False, fail_recover=False):
+        self._fail_submit = fail_submit
+        self._fail_recover = fail_recover
+        self.submit_calls = 0
+        self.recover_calls = 0
+
+    def submit(self, event):
+        self.submit_calls += 1
+        if self._fail_submit:
+            raise OSError('submit exploded')
+
+    def recover(self):
+        self.recover_calls += 1
+        if self._fail_recover:
+            raise OSError('recover exploded')
+
+
+class TestEventBusConsumer:
+    """The cross-thread consumer must drain the wake-up queue without ever
+    letting a dispatcher failure kill the loop, and must trigger overflow
+    recovery after a queue-full coalescing."""
+
+    @staticmethod
+    async def _run_briefly(bus, seconds=0.12):
+        task = asyncio.get_running_loop().create_task(bus.run_consumer(poll_interval=0.01))
+        await asyncio.sleep(seconds)
+        return task
+
+    @staticmethod
+    async def _stop(task):
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    @pytest.mark.asyncio
+    async def test_consumer_survives_dispatcher_submit_failures(self):
+        import asyncio
+
+        bus = EventBus(MemoryOutbox(), dispatch_enabled=True)
+        dispatcher = _ExplodingDispatcher(fail_submit=True)
+        bus.attach_dispatcher(dispatcher)
+
+        task = await self._run_briefly(bus)
+        try:
+            bus.notify(build_event(EventType.AGENT_REGISTERED, {"name": "a"}, 0))
+            await asyncio.sleep(0.05)
+            assert bus._queue.empty()  # the failed hint was drained
+            assert dispatcher.submit_calls == 1
+            assert task.done() is False  # the consumer loop survived
+        finally:
+            await self._stop(task)
+
+    @pytest.mark.asyncio
+    async def test_consumer_triggers_overflow_recovery(self):
+        import asyncio
+
+        bus = EventBus(MemoryOutbox(), dispatch_enabled=True)
+        dispatcher = _ExplodingDispatcher()
+        bus.attach_dispatcher(dispatcher)
+        bus._overflowed = True  # a queue-full hint was coalesced earlier
+
+        task = await self._run_briefly(bus)
+        try:
+            assert dispatcher.recover_calls >= 1
+            assert bus._overflowed is False  # successful recovery resets the flag
+        finally:
+            await self._stop(task)
+
+    @pytest.mark.asyncio
+    async def test_consumer_survives_overflow_recovery_failure(self):
+        import asyncio
+
+        bus = EventBus(MemoryOutbox(), dispatch_enabled=True)
+        dispatcher = _ExplodingDispatcher(fail_recover=True)
+        bus.attach_dispatcher(dispatcher)
+        bus._overflowed = True
+
+        task = await self._run_briefly(bus)
+        try:
+            assert dispatcher.recover_calls >= 1
+            assert bus._overflowed is True  # the hint is kept for the next sweep
+        finally:
+            await self._stop(task)
+
+
 class TestHealthStreamEndpoint:
     def test_stream_disabled_503(self, monkeypatch, auth_mock):
         _install_services(monkeypatch, health_config={"heartbeat.enabled": "false"})

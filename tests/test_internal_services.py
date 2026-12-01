@@ -471,6 +471,32 @@ class TestApprovalHandler:
         assert result["error"] == "Agent already published"
         registry.update_status.assert_not_called()
 
+    def test_deprecated_agent_cannot_be_revived(self, handler, registry, audit_recorder):
+        """Requirement 30: deprecated is terminal — approve must fail closed."""
+        registry.get_status.return_value = "deprecated"
+
+        result = handler.handle({"agent_name": "a1", "organization": "org1"},
+                                registry, {"agent_approval_enabled": "true"})
+
+        assert result["success"] is False
+        assert result["error"] == "Agent is deprecated"
+        assert "register it again" in result["message"]
+        registry.update_status.assert_not_called()
+        assert audit_recorder.entries[0]["result"] == OperationResult.FAILURE
+
+    def test_non_transitionable_status_is_rejected(self, handler, registry, audit_recorder):
+        """A rejected card must go through resubmission, not a direct approve."""
+        registry.get_status.return_value = "rejected"
+
+        result = handler.handle({"agent_name": "a1", "organization": "org1"},
+                                registry, {"agent_approval_enabled": "true"})
+
+        assert result["success"] is False
+        assert result["error"] == "Invalid review transition"
+        assert "resubmitted" in result["message"]
+        registry.update_status.assert_not_called()
+        assert audit_recorder.entries[0]["result"] == OperationResult.FAILURE
+
     def test_success_publishes_agent_and_audits_success(self, handler, registry, audit_recorder):
         result = handler.handle({"agent_name": "a1", "organization": "org1"},
                                 registry, {"agent_approval_enabled": "true"})
