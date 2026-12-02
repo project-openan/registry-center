@@ -214,6 +214,7 @@ export MYSQL_TEST_HOST=127.0.0.1 MYSQL_TEST_PORT=3306 MYSQL_TEST_DB=registry_cen
 | `test_audit_logger.py` | —（行为陈述命名） | 8 | 审计日志 JSON-lines 写入与安全轮转（降级不抛） |
 | `test_jwk_provider.py` | —（行为陈述命名） | 6 | 证书→JWK 派生（kid/缓存/CertLoadError；EC 分支缺陷登记见 §10 追加） |
 | `test_subscription_stores.py` | —（行为陈述命名） | 7 | 订阅持久化三形态（memory/file/SQL-SQLite 代跑）+ 损坏文件降级 |
+| `test_test_categories.py` | —（行为陈述命名） | 21 | `tests/conftest.py` 测试分类守卫（§0）：三类违规、20 条上限、`--co` 跳过、tryfirst 注册、真实数据库 fixture 名单 |
 
 ## 10. 缺陷修复记录（2026-11-20）
 
