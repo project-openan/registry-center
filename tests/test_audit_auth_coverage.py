@@ -22,6 +22,8 @@ import agent_registry.main_auth as main_auth_mod
 import common.util.validation_result as vr_mod
 from common.util.authenticate_util import CallerRole, Principal
 
+pytestmark = pytest.mark.unit
+
 
 # ==========================================================================
 # TC-ASINK: integration/audit_sink.py

@@ -24,6 +24,8 @@ from agent_registry.broadcast.outbox import FileOutbox, MemoryOutbox, SqlOutbox
 from agent_registry.broadcast.subscriptions import MemorySubscriptionStore, Subscription
 from agent_registry.persistence.sqlite_storage import SQLiteStorage
 
+pytestmark = pytest.mark.unit
+
 MAX_ATTEMPTS = 3
 
 

@@ -17,6 +17,8 @@ from agent_registry.core import RegistryCore
 from agent_registry.integration import app as integration
 from agent_registry.model.validated_agentcard import validate_agent_card
 
+pytestmark = pytest.mark.unit
+
 
 BASE = '/rest/v1/registry-center/agent-cards'
 

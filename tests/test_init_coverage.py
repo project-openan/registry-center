@@ -35,6 +35,8 @@ from common.cert.x509_obj import X509Obj
 from common.util import cipher_util
 from common.util.validation_result import ValidationResult
 
+pytestmark = pytest.mark.unit
+
 
 # --------------------------------------------------------------------------
 # helpers

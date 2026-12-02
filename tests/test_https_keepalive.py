@@ -6,6 +6,8 @@ from types import SimpleNamespace
 import pytest
 import uvicorn
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture(autouse=True)
 def preserve_logging_and_proxy_environment(monkeypatch):

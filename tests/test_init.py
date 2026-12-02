@@ -19,7 +19,11 @@ import tempfile
 import unittest
 from unittest.mock import patch, MagicMock
 
+import pytest
+
 from agent_registry.init import InitCommand
+
+pytestmark = pytest.mark.unit
 
 
 class TestInitCommand(unittest.TestCase):

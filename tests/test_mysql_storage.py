@@ -15,7 +15,7 @@ import pytest
 from agent_registry.model.tag import Tag
 
 
-pytestmark = pytest.mark.usefixtures("clean_mysql_tables")
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_mysql_tables")]
 
 
 class TestMySQLStorageInit:

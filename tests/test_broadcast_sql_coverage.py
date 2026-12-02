@@ -28,6 +28,8 @@ from agent_registry.persistence import sql_backend as sql_backend_mod
 from agent_registry.persistence.sql_backend import SqlStorageBackend
 from agent_registry.persistence.sql_queries import PostgreSQLQueries
 
+pytestmark = pytest.mark.unit
+
 
 # ==========================================================================
 # TC-DISP: broadcast/dispatcher.py

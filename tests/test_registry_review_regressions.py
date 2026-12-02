@@ -17,6 +17,8 @@ from agent_registry.core import RegistryCore
 from agent_registry.errors import SemanticSearchUnavailable
 from agent_registry import server
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def registry(tmp_path, monkeypatch):

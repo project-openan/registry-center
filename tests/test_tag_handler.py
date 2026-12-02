@@ -38,6 +38,8 @@ from agent_registry.internal.handlers.tag_handler import (
 )
 from agent_registry.model.tag import Tag
 
+pytestmark = pytest.mark.unit
+
 
 def create_mock_agent(name, organization):
     """Helper to create mock agent"""

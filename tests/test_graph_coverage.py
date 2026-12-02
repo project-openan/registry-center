@@ -35,6 +35,8 @@ from agent_registry.agent_to_graph.graph import (
     update_node,
 )
 
+pytestmark = pytest.mark.unit
+
 
 NODE_PAYLOAD = {
     "id": "4:abc:42",

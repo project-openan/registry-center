@@ -27,6 +27,8 @@ from agent_registry.persistence.sqlite_storage import SQLiteStorage
 from agent_registry.request_validation import card_batch, parse_card, semantic_query
 from common.custom.custom_handle import RetrieveHandler
 
+pytestmark = pytest.mark.unit
+
 
 def card(name='original', organization='org'):
     return AgentCard(name=name, provider={'organization': organization}, description='diagnostics')

@@ -31,6 +31,8 @@ from common.custom.interface_type import InterfaceType
 from common.util.authenticate_util import Principal
 from unittest.mock import AsyncMock
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture(autouse=True)
 def graph_operator(monkeypatch):
@@ -92,6 +94,7 @@ def real_client_with_neo4j(real_neo4j_driver):
             yield client
 
 
+@pytest.mark.integration
 class TestIntegrationWithRealNeo4j:
     """Integration tests that verify actual data writes to Neo4j.
     

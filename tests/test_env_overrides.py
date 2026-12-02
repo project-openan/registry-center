@@ -9,7 +9,11 @@ each single underscore becomes a dot, so the canonical spelling of
 ``owner.validation.mode`` is ``REGISTRY_OWNER_VALIDATION_MODE``.
 """
 
+import pytest
+
 from common.util.app_config import apply_env_overrides
+
+pytestmark = pytest.mark.unit
 
 
 def test_single_underscore_segments_map_to_dotted_keys(monkeypatch):

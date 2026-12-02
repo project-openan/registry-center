@@ -17,6 +17,8 @@ from agent_registry.persistence.milvus_layer_migration import (
 )
 from common.vector_db.vector_db_client.milvus_client import MilvusDBClient
 
+pytestmark = pytest.mark.unit
+
 
 def _schema(names, dynamic=False):
     return {

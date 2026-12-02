@@ -26,6 +26,8 @@ from google.protobuf.json_format import Parse
 from a2a.types import AgentCard
 from agent_registry.server import app, get_registry
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def client():

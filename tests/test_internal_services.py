@@ -53,6 +53,8 @@ from common.custom.custom_handle import HandlerRegistry
 from common.custom.interface_type import InterfaceType
 from common.log.audit_logger import OperationResult
 
+pytestmark = pytest.mark.unit
+
 
 # ---------- shared test doubles ----------
 
@@ -349,6 +351,7 @@ def tcp_service():
     thread.join(timeout=5)
 
 
+@pytest.mark.integration
 class TestTCPInternalService:
     def test_constructor_stores_host_port_registry_config(self):
         registry = Mock()

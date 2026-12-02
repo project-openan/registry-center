@@ -10,6 +10,8 @@ import pytest
 
 from common.plugin_framework.registry import PluginRegistry
 
+pytestmark = pytest.mark.unit
+
 
 class FakePlugin:
     built = []

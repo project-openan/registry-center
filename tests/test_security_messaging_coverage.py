@@ -66,6 +66,8 @@ from common.llm.config import model_sources
 from common.llm.provider.generic_llm import GenericLLM
 from common.util.validation_result import ValidationResult
 
+pytestmark = pytest.mark.unit
+
 
 # ==========================================================================
 # TC-AUTHN: integration/authn.py

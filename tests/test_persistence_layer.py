@@ -28,6 +28,8 @@ from agent_registry.persistence import StorageRegistry, load_from_file, save_to_
 from agent_registry.persistence import base as persistence_base
 from agent_registry.persistence.base import AgentRecord, StorageBackend
 
+pytestmark = pytest.mark.unit
+
 
 def _card(name="agent-a", org="org-a"):
     return AgentCard(

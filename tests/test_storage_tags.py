@@ -33,6 +33,8 @@ from a2a.types import AgentCard
 
 from agent_registry.persistence.file_storage import FileStorage
 
+pytestmark = pytest.mark.unit
+
 
 def create_sample_agent(name="test_agent", org="test_org"):
     agent_data = {

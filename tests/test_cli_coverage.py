@@ -71,6 +71,8 @@ from agent_registry.cli.commands.tag import (
 )
 from agent_registry.cli.uds_client import UDSClient, get_uds_client
 
+pytestmark = pytest.mark.unit
+
 
 # --------------------------------------------------------------------------- #
 # helpers

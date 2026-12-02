@@ -35,6 +35,8 @@ from common.util.authenticate_util import (
     CallerRole, CallerType, Principal,
 )
 
+pytestmark = pytest.mark.unit
+
 
 class Request:
     def __init__(self, headers=(), scope=None):

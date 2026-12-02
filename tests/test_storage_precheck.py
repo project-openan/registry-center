@@ -22,6 +22,8 @@ from agent_registry.persistence.precheck import (
 )
 from agent_registry.persistence.sqlite_storage import SQLiteStorage
 
+pytestmark = pytest.mark.unit
+
 
 # ---------- loguru <-> pytest caplog bridge ----------
 

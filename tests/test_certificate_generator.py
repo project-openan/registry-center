@@ -20,8 +20,12 @@ import shutil
 import unittest
 from unittest.mock import patch, MagicMock
 
+import pytest
+
 from common.cert.certificate_generator import CertificateGenerator
 from common.cert.cert_parser import parse_cer_certificate, parse_pem_files
+
+pytestmark = pytest.mark.unit
 
 
 class TestCertificateGenerator(unittest.TestCase):

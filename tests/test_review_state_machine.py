@@ -23,6 +23,8 @@ from agent_registry.broadcast.events import EventType
 from agent_registry.broadcast.outbox import SqlOutbox
 from agent_registry.core import RegistryCore
 
+pytestmark = pytest.mark.unit
+
 
 def card(name='agent', org='org', description='test'):
     return AgentCard(name=name, description=description, version='1',

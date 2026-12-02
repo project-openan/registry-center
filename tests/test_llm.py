@@ -23,6 +23,8 @@ from common.llm.config.llm_config import ModelConfig, get_model_config
 from common.llm.provider.auth_strategies import AUTH_STRATEGIES, _build_aoc_signed_headers
 from common.llm.provider.generic_llm import GenericLLM
 
+pytestmark = pytest.mark.unit
+
 CHAT_CONFIG = dict(
     description="test chat model",
     model="test-chat",

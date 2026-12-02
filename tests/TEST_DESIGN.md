@@ -2,6 +2,59 @@
 
 本文件规定"什么算一条合格的测试用例"。CI 据此评审，评审人据此核对。
 
+## 0. 测试分类（unit / integration / performance，#54）
+
+每条用例必须且只能属于一个有效类别。标记在 `pytest.ini` 中注册（启用 `--strict-markers`，
+拼错的标记直接报错），由 `tests/conftest.py` 在收集阶段强制检查。
+
+| 标记 | 含义 | 何时运行 |
+|---|---|---|
+| `unit` | 进程内用例：fake/替身、进程内 `TestClient`、临时文件、内存或临时文件 SQLite | PR 门禁（backend-tests 第一轮） |
+| `integration` | 依赖外部进程或拓扑：真实 PostgreSQL/MySQL/GaussDB/Neo4j 实例、真实 TCP/Unix 套接字或 HTTP 服务、拉起 CLI/子进程、完整的应用启动 | PR 门禁（backend-tests 第二轮，带数据库服务） |
+| `performance` | 计时/基准用例（目前仅 `test_blacklist_performance.py`） | 不进 PR 门禁；`performance.yml` 每晚或手动运行 |
+
+**判定规则**
+
+- 判定依据是**依赖**，不是**可用性**：不能因为"本地没有数据库时会 skip"就标 `integration`；
+  反过来，依赖真实数据库的用例即使在本地被 skip，也必须标 `integration`。
+- 使用真实存储但只落在临时文件或内存 SQLite 上的用例是 `unit`，除非它启动了真正的服务。
+- 进程内 `TestClient` + fake、`httpx.MockTransport` / `ASGITransport` 都是 `unit`。
+
+**写法：文件默认 + 函数覆盖**
+
+```python
+import pytest
+
+pytestmark = pytest.mark.unit          # 文件默认类别，放在 import 之后
+
+
+@pytest.mark.integration               # 同文件中个别用例/类的覆盖
+def test_tls_handshake_over_real_socket():
+    ...
+```
+
+已有其它模块级标记时合并为列表，例如
+`pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_pg_tables")]`。
+
+**标记会累加，选择时用排除式**：函数上的 `integration` 不会替换文件上的 `unit`，两者同时存在。
+因此覆盖只能从 `unit` 指向 `integration`/`performance`，选择单元用例必须写
+`-m "not integration and not performance"`，**不要**写 `-m unit`（会把覆盖为 integration 的用例
+也选进来）。
+
+**conftest 守卫**（`pytest_collection_modifyitems`，在 `-m` 过滤之前执行，所以被过滤掉的用例
+也逃不过检查；`--co` 纯收集时跳过，供分块运行器计数）以 `pytest.UsageError` 失败并列出前 20 个
+node id，三种情况：
+
+1. 没有任何类别标记；
+2. 同时标了 `integration` 和 `performance`；
+3. 请求了真实数据库 fixture（`REAL_DB_FIXTURES`，含间接依赖）却没有标 `integration`。
+
+新增真实数据库 fixture 时，须同时把它加入 `tests/conftest.py` 的 `REAL_DB_FIXTURES`。
+
+**CI 中的运行方式**：`scripts/run_ci_shards.py` 在 backend-tests 作业里分两轮跑，覆盖率数据
+追加到同一份 `.coverage`：先 `-m "not integration and not performance"`，再 `-m integration`；
+85% 门禁按合并后的数据计算。收集与分块运行使用同一个 `-m` 表达式。
+
 ## 1. 三条基本要求
 
 1. **用例是规格的可执行表达**：每条用例必须显式写明**输入**、**预期输出**、**断言点**。
@@ -78,6 +131,11 @@ pip install -r requirements.txt -r requirements-dev.txt
 export PYTHONPATH=.
 pytest tests/ -q --cov --cov-report=term-missing        # 全量 + 覆盖率
 pytest tests/ -q --cov --cov-report=html                # 生成 HTML 报告
+
+pytest tests/ -m "not integration and not performance"  # 只跑单元用例（§0）
+pytest tests/ -m integration                            # 只跑集成用例
+pytest tests/ -m performance                            # 只跑性能用例
+python scripts/run_ci_shards.py                         # 复现 CI：两轮分块 + 合并覆盖率门禁
 ```
 
 数据库相关用例需要真实引擎（否则自动 skip）：

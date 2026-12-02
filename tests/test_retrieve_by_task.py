@@ -28,6 +28,8 @@ from a2a.types import AgentCard
 from agent_registry.core import RegistryCore
 from agent_registry.errors import SemanticSearchUnavailable
 
+pytestmark = pytest.mark.unit
+
 
 class TestRetrieveByTask:
     """Unit tests for RegistryCore.retrieve_by_task in file persistence mode."""

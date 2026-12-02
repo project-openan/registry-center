@@ -31,6 +31,8 @@ from agent_registry.signature.agent_card_signature_validator import (
     ValidationResult,
 )
 
+pytestmark = pytest.mark.unit
+
 
 def sample_card(name="layer-agent", organization="layer-org"):
     return AgentCard(

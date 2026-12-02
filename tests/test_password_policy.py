@@ -10,10 +10,14 @@
 本文件为每条策略各钉一条断言，改坏任意一条规则都会立刻变红。
 """
 
+import pytest
+
 from common.util.password_util import (
     input_password_with_validation,
     validate_password_complexity,
 )
+
+pytestmark = pytest.mark.unit
 
 
 class TestValidatePasswordComplexity:

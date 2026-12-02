@@ -24,6 +24,8 @@ import pytest
 from argparse import Namespace
 from agent_registry.cli.context import Context
 
+pytestmark = pytest.mark.unit
+
 
 class TestContext:
     """Context basic tests"""

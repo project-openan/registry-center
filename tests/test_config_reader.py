@@ -16,6 +16,8 @@ import pytest
 
 from common.llm.config import config_reader
 
+pytestmark = pytest.mark.unit
+
 
 def test_loads_json_from_absolute_path(tmp_path):
     cfg_file = tmp_path / 'models.json'

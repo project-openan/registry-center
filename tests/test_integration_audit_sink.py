@@ -30,6 +30,8 @@ from loguru import logger
 
 from agent_registry.integration.audit_sink import AuditMySqlSink
 
+pytestmark = pytest.mark.unit
+
 
 class _FakeCursor:
     def __init__(self, sink_state):
@@ -163,6 +165,7 @@ class TestAuditSinkUnit:
 class TestAuditSinkLive:
     """Round trip against a live MySQL (auto-skip without server)."""
 
+    @pytest.mark.integration
     def test_round_trip(self, mysql_config):
         from agent_registry.integration.audit_sink import AuditMySqlSink
         conf = {

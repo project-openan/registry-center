@@ -43,6 +43,8 @@ import agent_registry.start as start
 from common.log.audit_logger import LogLevel, OperationName, OperationResult, OperatorObject
 from common.util.validation_result import ValidationResult
 
+pytestmark = pytest.mark.unit
+
 
 # ---------- PKI helpers (replicated from tests/test_integration_cert_auth.py) ----------
 

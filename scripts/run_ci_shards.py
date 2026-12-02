@@ -12,32 +12,49 @@ Whole-file chunks keep every intra-file fixture in one process while keeping
 each pytest process below the instability threshold; coverage data is appended
 across chunks and gated at 85% at the end (statement coverage, per
 .coveragerc).
+
+Tests run in two passes into the same coverage data (#54, tests/TEST_DESIGN.md
+section 0): unit tests, then integration tests. The gate covers both; tests
+marked performance are left to the performance workflow. ``-m EXPR`` replaces
+the passes with a single selection, e.g. for a local run.
 """
 
+import argparse
 import subprocess
 import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 CHUNK_SIZE = 500
+PASSES = ('not integration and not performance', 'integration')
 
 
-def collect() -> dict:
-    """Collect per-file test counts (imports every test module once)."""
-    out = subprocess.run(
-        [sys.executable, '-m', 'pytest', 'tests/', '--co', '-q'],
-        cwd=str(REPO), capture_output=True, text=True).stdout
+def collect(markexpr: str) -> tuple:
+    """Collect per-file test counts for one marker selection.
+
+    Imports every test module once. Returns ``(counts, ok)``; ``ok`` is False
+    when collection reported errors, e.g. a test module that cannot be imported.
+    """
+    proc = subprocess.run(
+        [sys.executable, '-m', 'pytest', 'tests/', '--co', '-q', '-m', markexpr],
+        cwd=str(REPO), capture_output=True, text=True)
+    ok = proc.returncode in (0, 5)  # 5: nothing selected
+    if not ok:
+        # Run what could be collected, but fail the job at the end: a module
+        # that does not import must not silently shrink the suite.
+        tail = '\n'.join((proc.stdout + proc.stderr).splitlines()[-40:])
+        print(f'collection for -m "{markexpr}" exited {proc.returncode}:\n{tail}',
+              flush=True)
     counts = {}
-    for line in out.splitlines():
+    for line in proc.stdout.splitlines():
         line = line.strip()
         if '::' in line and line.startswith('tests/'):
             f = line.split('::')[0].replace('\\', '/')
             counts[f] = counts.get(f, 0) + 1
-    return counts
+    return counts, ok
 
 
-def main() -> int:
-    counts = collect()
+def chunked(counts: dict) -> list:
     ordered = sorted(counts)  # tests/cli/ sorts before tests/test_*.py
     chunks, cur, n = [], [], 0
     for f in ordered:
@@ -49,10 +66,20 @@ def main() -> int:
         n += c
     if n:
         chunks.append(cur)
-    print(f'collected {sum(counts.values())} tests in {len(counts)} files; '
-          f'split into {len(chunks)} chunks', flush=True)
+    return chunks
 
-    failed_shards = []
+
+def run_pass(markexpr: str) -> list:
+    """Run one marker selection in chunks, appending coverage.
+
+    Returns the shards that kept failing after the retry.
+    """
+    counts, collected_ok = collect(markexpr)
+    chunks = chunked(counts)
+    print(f'--- pass -m "{markexpr}": collected {sum(counts.values())} tests '
+          f'in {len(counts)} files; split into {len(chunks)} chunks', flush=True)
+
+    failed_shards = [] if collected_ok else [f'{markexpr}: collection']
     for i, chunk in enumerate(chunks, 1):
         total = sum(counts[f] for f in chunk)
         print(f'=== shard {i}/{len(chunks)}: {total} tests in {len(chunk)} files ===',
@@ -62,13 +89,26 @@ def main() -> int:
         for attempt in (1, 2):
             r = subprocess.run(
                 [sys.executable, '-m', 'coverage', 'run', '--append', '-m', 'pytest',
-                 *chunk, '-q', '--tb=short'],
+                 *chunk, '-m', markexpr, '-q', '--tb=short'],
                 cwd=str(REPO))
             if r.returncode in (0, 5):
                 break
             if attempt == 1:
                 print(f'shard {i} exited {r.returncode}; retrying once', flush=True)
-                failed_shards.append(i)
+                failed_shards.append(f'{markexpr}: {i}')
+    return failed_shards
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    parser.add_argument(
+        '-m', dest='markexpr', default=None,
+        help='run a single marker selection instead of the default passes')
+    args = parser.parse_args()
+
+    failed_shards = []
+    for markexpr in ([args.markexpr] if args.markexpr else PASSES):
+        failed_shards += run_pass(markexpr)
 
     gate = subprocess.run(
         [sys.executable, '-m', 'coverage', 'report', '--fail-under=85'],
@@ -76,7 +116,8 @@ def main() -> int:
     subprocess.run([sys.executable, '-m', 'coverage', 'xml'], cwd=str(REPO))
 
     if failed_shards:
-        print(f'shards that kept failing after retry: {failed_shards}', flush=True)
+        print(f'failed (collection, or shards still failing after retry): '
+              f'{failed_shards}', flush=True)
         return 1
     return gate.returncode
 

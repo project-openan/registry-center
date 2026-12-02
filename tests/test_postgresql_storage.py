@@ -17,7 +17,7 @@ import psycopg2
 from agent_registry.model.tag import Tag
 
 
-pytestmark = pytest.mark.usefixtures("clean_pg_tables")
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_pg_tables")]
 
 
 class TestPostgreSQLStorageInit:

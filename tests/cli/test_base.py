@@ -24,6 +24,8 @@ import pytest
 from argparse import ArgumentParser, Namespace
 from agent_registry.cli.base import BaseCommand
 
+pytestmark = pytest.mark.unit
+
 
 class MockCommand(BaseCommand):
     """Mock command for testing"""

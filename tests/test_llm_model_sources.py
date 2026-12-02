@@ -34,6 +34,8 @@ from common.llm.provider.generic_llm import GenericLLM
 from scripts.migrate_llm_config import migrate
 from scripts.migrate_legacy_llm_json import migrate as migrate_legacy
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture(autouse=True)
 def isolate(monkeypatch, tmp_path):

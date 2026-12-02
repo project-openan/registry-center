@@ -57,6 +57,8 @@ from agent_registry.signature.agent_card_signature_validator import ValidationRe
 from common.custom.custom_handle import HandlerRegistry
 from common.custom.interface_type import InterfaceType
 
+pytestmark = pytest.mark.unit
+
 BASE = '/rest/v1/registry-center/agent-cards'
 LAYER_BASE = '/rest/v1/registry-center/agent-cards-with-layer'
 OPS_LOGS = '/rest/v1/registry-center/operation-logs'

@@ -6,7 +6,11 @@ import subprocess
 import sys
 import textwrap
 
+import pytest
+
 from agent_registry.integration.listener import _IntegrationAccessLogFilter
+
+pytestmark = pytest.mark.unit
 
 
 def record(path):
@@ -25,6 +29,7 @@ def test_filter_redacts_queries_on_all_paths_but_keeps_path_logs():
     assert guard.filter(record('/rest/v1/registry-center/agent-cards'))
 
 
+@pytest.mark.integration
 def test_filter_survives_main_listener_logging_reconfiguration():
     # dictConfig closes existing handlers globally; run its real reset in a child
     # rather than interfering with pytest captures or other tests' file writers.

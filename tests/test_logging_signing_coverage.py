@@ -44,6 +44,8 @@ from agent_registry.agent_registry.signature_certificate_manager import (
 from agent_registry.signature.public_key_manager import PublicKeyManager
 from agent_registry.signature.storage import StoragePath
 
+pytestmark = pytest.mark.unit
+
 
 # --------------------------------------------------------------------------
 # PKI helpers (same construction as tests/test_cert_coverage.py)

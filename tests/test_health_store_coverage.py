@@ -31,6 +31,8 @@ from agent_registry.health.store import (
     _from_iso,
 )
 
+pytestmark = pytest.mark.unit
+
 T0 = datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
 
 

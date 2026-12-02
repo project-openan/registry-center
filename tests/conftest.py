@@ -19,6 +19,64 @@ import psycopg2
 from a2a.types import AgentCard
 
 
+# ---------- Test categories (#54) ----------
+# Markers are registered in pytest.ini; tests/TEST_DESIGN.md section 0 defines them.
+# A file sets its default with ``pytestmark``; a test or class inside a unit file
+# overrides it with ``@pytest.mark.integration``. Markers accumulate, so select unit
+# tests with ``-m "not integration and not performance"``, never with ``-m unit``.
+
+TEST_CATEGORIES = ("unit", "integration", "performance")
+
+# Fixtures that reach a real database. A test requesting one of them, directly or
+# through another fixture (``item.fixturenames`` is transitive), is integration by
+# definition, whatever its file default says.
+REAL_DB_FIXTURES = frozenset({
+    "pg_config", "gauss_config", "mysql_config",
+    "postgresql_storage_config", "gauss_storage_config", "mysql_storage_config",
+    "clean_pg_tables", "clean_gauss_tables", "clean_mysql_tables",
+    "real_neo4j_driver",
+})
+
+
+def classification_errors(items):
+    """Problems with the category markers of the collected tests, one line each."""
+    problems = []
+    for item in items:
+        categories = {
+            mark.name for mark in item.iter_markers() if mark.name in TEST_CATEGORIES
+        }
+        if not categories:
+            problems.append(
+                f"{item.nodeid}: no category marker (unit, integration or performance)")
+        elif {"integration", "performance"} <= categories:
+            problems.append(f"{item.nodeid}: marked both integration and performance")
+        elif "integration" not in categories and (
+                REAL_DB_FIXTURES & set(getattr(item, "fixturenames", ()))):
+            problems.append(
+                f"{item.nodeid}: uses a real-database fixture but lacks integration")
+    return problems
+
+
+MAX_REPORTED_PROBLEMS = 20
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection_modifyitems(config, items):
+    # Runs before -m deselection, so a missing or wrong marker cannot hide a test.
+    # Collect-only runs are left alone: scripts/run_ci_shards.py counts tests with
+    # ``--co`` and must always be able to; the shard runs themselves enforce this.
+    if config.option.collectonly:
+        return
+    problems = classification_errors(items)
+    if problems:
+        shown = problems[:MAX_REPORTED_PROBLEMS]
+        more = len(problems) - len(shown)
+        raise pytest.UsageError(
+            "Test classification errors (see tests/TEST_DESIGN.md section 0):\n  "
+            + "\n  ".join(shown)
+            + (f"\n  ... and {more} more" if more else ""))
+
+
 # Model definitions live outside the repository so that no credential can be
 # committed with them, so the suite cannot rely on the default path existing.
 # Point it at a checked-in, secret-free set unless the caller selected a file.

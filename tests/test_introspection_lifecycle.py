@@ -14,6 +14,8 @@ from agent_registry.integration.authn import (
 )
 from common.util.authenticate_util import AuthFailureReason, AuthenticationError
 
+pytestmark = pytest.mark.unit
+
 
 def payload(**extra):
     result = {'active': True, 'sub': 'partner', 'client_id': 'client',

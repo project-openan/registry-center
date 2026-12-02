@@ -10,6 +10,8 @@ import pytest
 from agent_registry.integration.authn import ThirdPartyAuthnHandler, token_fingerprint
 from agent_registry.main_auth import MainTokenPolicy
 
+pytestmark = pytest.mark.unit
+
 
 def auth_config(tmp_path, state="valid", mode="static_bearer"):
     path = tmp_path / "credentials.conf"

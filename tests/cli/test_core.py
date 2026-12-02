@@ -30,6 +30,8 @@ from agent_registry.cli.base import BaseCommand
 from agent_registry.cli.exceptions import CLIError, ValidationError
 from agent_registry.cli.registry import CommandRegistry
 
+pytestmark = pytest.mark.unit
+
 
 class MockCommand(BaseCommand):
     """Mock command"""

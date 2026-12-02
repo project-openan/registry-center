@@ -11,6 +11,8 @@ import pytest
 from common.util import app_config, connection_profiles
 from common.util.database_config import DatabaseConfigError
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def runtime(tmp_path, monkeypatch):

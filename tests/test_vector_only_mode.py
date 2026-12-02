@@ -36,6 +36,8 @@ from agent_registry.internal.handlers.list_agents_handler import ListAgentsHandl
 from agent_registry.server import app, get_registry
 from common.custom.interface_type import InterfaceType
 
+pytestmark = pytest.mark.unit
+
 
 def make_agent(name="TestAgent", org="TestOrg", desc="Test agent"):
     return AgentCard(

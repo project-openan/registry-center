@@ -37,6 +37,8 @@ from common.util.authenticate_util import (
     CallerRole, CallerType, Principal,
 )
 
+pytestmark = pytest.mark.unit
+
 _FAIL_DETAIL = "Authentication failed"
 ISSUER = "https://issuer.example"
 AUDIENCE = "registry-center"

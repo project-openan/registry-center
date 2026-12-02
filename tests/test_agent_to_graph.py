@@ -35,6 +35,8 @@ from agent_registry.agent_to_graph.watcher import (
     GOVERNANCE_T_EXTENSION_URI,
 )
 
+pytestmark = pytest.mark.unit
+
 
 def _make_node(label, name, properties=None, element_id=""):
     """Build a Neo4j Node with a single label and name property."""

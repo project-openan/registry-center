@@ -33,6 +33,8 @@ from tests.fakes.integration import (
     make_third_party_principal,
 )
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture(autouse=True)
 def authorized_callbacks(monkeypatch):

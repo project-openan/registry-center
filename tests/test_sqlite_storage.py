@@ -22,6 +22,8 @@ from a2a.types import AgentCard
 from agent_registry.persistence.sqlite_storage import SQLiteStorage
 from agent_registry.model.tag import Tag
 
+pytestmark = pytest.mark.unit
+
 
 def create_sample_agent(name="test_agent", org="test_org"):
     agent_data = {

@@ -39,6 +39,8 @@ from agent_registry.broadcast.outbox import (
 )
 from agent_registry.broadcast.events import build_event
 
+pytestmark = pytest.mark.unit
+
 
 # ==========================================================================
 # TC-OBX: broadcast/outbox.py

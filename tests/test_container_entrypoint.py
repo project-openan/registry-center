@@ -29,6 +29,8 @@ import sys
 
 import pytest
 
+pytestmark = pytest.mark.unit
+
 REPO = Path(__file__).resolve().parents[1]
 
 
@@ -109,18 +111,22 @@ def effective(result):
     return json.loads(result.stdout.strip().splitlines()[-1])
 
 
+@pytest.mark.integration
 def test_platform_port_wins_in_actual_python_consumer(run_entry):
     assert effective(run_entry({'PORT': '9090'}))['port'] == '9090'
 
 
+@pytest.mark.integration
 def test_image_default_and_empty_argv(run_entry):
     assert effective(run_entry(args=()))['port'] == '8080'
 
 
+@pytest.mark.integration
 def test_explicit_registry_port(run_entry):
     assert effective(run_entry({'REGISTRY_PORT': '5001'}))['port'] == '5001'
 
 
+@pytest.mark.integration
 def test_policy_environment_overrides_reach_python_consumer(run_entry, tmp_path):
     conf = effective(run_entry({'REGISTRY_HEARTBEAT_INTERVAL': '45',
                                 'REGISTRY_FLOWCONTROL_RATELIMIT_JWK': '25'}))
@@ -131,6 +137,7 @@ def test_policy_environment_overrides_reach_python_consumer(run_entry, tmp_path)
     assert 'flowcontrol.ratelimit.jwk=' not in deployment
 
 
+@pytest.mark.integration
 @pytest.mark.parametrize('port', ['0', '65536', '-1', 'word', '999999999999999',
                                   pytest.param('1\nIP=evil',
                                                marks=pytest.mark.skipif(
@@ -142,28 +149,33 @@ def test_invalid_platform_port_rejected(run_entry, port):
     assert 'between 1 and 65535' in result.stderr
 
 
+@pytest.mark.integration
 def test_legacy_strict_is_not_hidden_by_image_default(run_entry):
     assert effective(run_entry({'REGISTRY_OWNER__VALIDATION__MODE': 'strict'}))['owner_mode'] == 'strict'
 
 
+@pytest.mark.integration
 def test_canonical_owner_mode_wins_when_both_are_explicit(run_entry):
     result = run_entry({'REGISTRY_OWNER__VALIDATION__MODE': 'strict', 'REGISTRY_OWNER_VALIDATION_MODE': 'relaxed'})
     assert effective(result)['owner_mode'] == 'relaxed'
     assert 'deprecated' in result.stderr
 
 
+@pytest.mark.integration
 def test_serve_flags_are_not_silently_ignored(run_entry):
     result = run_entry(args=('serve', '--port', '9090'))
     assert result.returncode == 2
     assert 'accepts no arguments' in result.stderr
 
 
+@pytest.mark.integration
 def test_http_never_implicitly_disables_ownership(run_entry):
     conf = effective(run_entry({'REGISTRY_ENABLE_HTTPS': 'false'}))
     assert conf['https'] == 'false'
     assert conf['owner_isolation'] == 'true'
 
 
+@pytest.mark.integration
 def test_noninteractive_init_no_stdin(run_entry):
     result = run_entry({'REGISTRY_ENABLE_HTTPS': 'false', 'REGISTRY_OWNER_ISOLATION_ENABLED': 'false'}, ('init',))
     assert result.returncode == 0, result.stderr
@@ -172,12 +184,14 @@ def test_noninteractive_init_no_stdin(run_entry):
     assert 'EOFError' not in result.stderr
 
 
+@pytest.mark.integration
 def test_noninteractive_init_rejects_unusable_identity(run_entry):
     result = run_entry({'REGISTRY_ENABLE_HTTPS': 'false'}, ('init',))
     assert result.returncode == 1
     assert 'enable_https=false' in result.stderr
 
 
+@pytest.mark.integration
 def test_noninteractive_init_requires_real_tls_material(run_entry):
     result = run_entry(args=('init',))
     assert result.returncode == 1
@@ -185,18 +199,21 @@ def test_noninteractive_init_requires_real_tls_material(run_entry):
     assert 'EOFError' not in result.stderr
 
 
+@pytest.mark.integration
 def test_init_rejects_unknown_flags(run_entry):
     result = run_entry(args=('init', '--unknown'))
     assert result.returncode == 2
     assert 'unrecognized arguments' in result.stderr
 
 
+@pytest.mark.integration
 def test_database_override_preserves_metacharacters(run_entry):
     conf = effective(run_entry({'PERSISTENCE_MODE': 'mysql', 'DB_PASSWORD': 'fixture#&\\value'}))
     assert conf['mode'] == 'mysql'
     assert conf['password_matches']
 
 
+@pytest.mark.integration
 def test_model_generation_does_not_persist_api_secret(run_entry, tmp_path):
     result = run_entry({'LLM_CHAT_MODEL': 'fixture', 'LLM_CHAT_URL': 'http://localhost:9/v1', 'LLM_CHAT_API_KEY': 'fixture-secret'})
     effective(result)
@@ -205,6 +222,7 @@ def test_model_generation_does_not_persist_api_secret(run_entry, tmp_path):
     assert 'fixture-secret' not in text
 
 
+@pytest.mark.integration
 def test_incomplete_model_config_fails(run_entry):
     result = run_entry({'LLM_CHAT_MODEL': 'fixture'})
     assert result.returncode == 1
@@ -237,6 +255,7 @@ def test_cloud_upload_secrets_excluded():
         assert path in patterns
 
 
+@pytest.mark.integration
 def test_cloud_run_default_refuses_before_cloud_operations():
     powershell = shutil.which('pwsh') or shutil.which('powershell')
     if not powershell:

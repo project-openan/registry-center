@@ -22,6 +22,8 @@ from agent_registry.model.agent_layer import UNKNOWN_LAYER
 from agent_registry.model.tag import Tag
 from agent_registry.persistence.file_storage import FileStorage
 
+pytestmark = pytest.mark.unit
+
 
 def _agent(name="A", org="O", desc="d"):
     return AgentCard(

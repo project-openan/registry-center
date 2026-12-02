@@ -51,6 +51,8 @@ from agent_registry.integration.credentials import load_credentials
 from agent_registry.integration.listener import ThirdPartyAccessServer
 from common.util.authenticate_util import CallerRole
 
+pytestmark = pytest.mark.unit
+
 
 # ---------------------------------------------------------------------------
 # Shared fixtures and helpers

@@ -15,9 +15,13 @@
 #    License for the specific language governing permissions and limitations
 #    under the License.
 
+import pytest
+
 from agent_registry.integration.authn import token_fingerprint
 from agent_registry.integration.credentials import load_credentials
 from common.util.authenticate_util import CallerRole
+
+pytestmark = pytest.mark.unit
 
 
 def _write(tmp_path, text):

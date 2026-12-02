@@ -25,6 +25,8 @@ import pytest
 from agent_registry.cert_check import check_certificate, main
 from tests.test_integration_cert_auth import pki  # noqa: F401
 
+pytestmark = pytest.mark.unit
+
 
 class TestCheckCertificate:
     def test_valid_cert_passes_all_checks(self, pki):

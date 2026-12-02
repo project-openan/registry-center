@@ -36,6 +36,8 @@ from common.custom.interface_type import InterfaceType
 from common.util.authenticate_util import CallerRole, CallerType, Principal
 from tests.integration_oauth_smoke import configure, free_port
 
+pytestmark = pytest.mark.unit
+
 
 class FakeIssuer(acquisition.TokenAcquisitionProvider):
     def __init__(self):
@@ -97,6 +99,7 @@ def test_custom_auth_network_outage_does_not_ban(monkeypatch, isolated_app, tmp_
     assert not app._ban_tracker._failures
 
 
+@pytest.mark.integration
 @pytest.mark.asyncio
 async def test_jwks_https_redirect_cannot_fetch_http_key(monkeypatch, tmp_path):
     for name in ('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy'):
@@ -284,6 +287,7 @@ def test_unmatched_integration_listener_url_redacts_queries():
         logger.disabled = old_disabled
 
 
+@pytest.mark.integration
 def test_tls_startup_failure_allows_corrected_retry_and_stop_start(monkeypatch, tmp_path):
     pki = tmp_path / 'pki'
     configure(pki, free_port(), free_port(), free_port(), False, 'review-secret')

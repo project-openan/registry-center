@@ -23,6 +23,8 @@ import agent_registry.knowledge_graph_api.router as kg
 from common.custom.interface_type import InterfaceType
 from common.util.authenticate_util import Principal
 
+pytestmark = pytest.mark.unit
+
 
 # ---------------------------------------------------------------------------
 # Neo4j doubles

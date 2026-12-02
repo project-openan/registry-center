@@ -21,6 +21,8 @@ from cryptography.x509.oid import NameOID
 from agent_registry.agent_registry.jwk_provider import CertLoadError, JWKProvider
 from test_integration_cert_auth import _make_cert, _write_cert
 
+pytestmark = pytest.mark.unit
+
 
 def _cert(tmp_path, key, curve_name=None):
     cert = _make_cert(

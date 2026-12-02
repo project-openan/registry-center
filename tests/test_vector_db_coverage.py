@@ -51,6 +51,8 @@ from common.vector_db.vector_db_client.milvus_client import (
     MilvusDBClient,
 )
 
+pytestmark = pytest.mark.unit
+
 
 DIM = EMBEDDING_VECTOR_DIVISION_LENGTH
 EMBEDDING = [0.5] * DIM

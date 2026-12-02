@@ -34,6 +34,8 @@ import generate_selfsign_cert as cli
 from common.cert.certificate_generator import CertificateGenerator
 from common.util import conf_obj
 
+pytestmark = pytest.mark.unit
+
 PASSWORD = "Test-only!Password1"
 
 
@@ -175,6 +177,7 @@ def test_generated_private_files_are_owner_only(tmp_path, monkeypatch):
         assert (tmp_path / name).stat().st_mode & 0o777 == 0o600
 
 
+@pytest.mark.integration
 @pytest.mark.parametrize("mutual_tls", [False, True])
 def test_defaults_boot_real_uvicorn_https(tmp_path, monkeypatch, mutual_tls):
     """Actual default paths and password loader feed a live HTTPS REST endpoint."""

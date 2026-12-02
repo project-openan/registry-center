@@ -43,6 +43,8 @@ from agent_registry.cli.i18n import I18n, t, tf
 from agent_registry.cli.output import Output
 from agent_registry.cli.registry import CommandRegistry
 
+pytestmark = pytest.mark.unit
+
 
 # --------------------------------------------------------------------------- #
 # test commands

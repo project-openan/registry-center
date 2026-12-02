@@ -31,6 +31,8 @@ from agent_registry.integration.audit import audit_integration, audit_integratio
 from common.log.audit_logger import OperationName
 from common.util.authenticate_util import CallerRole, CallerType, Principal
 
+pytestmark = pytest.mark.unit
+
 
 class _Recorder:
     def __init__(self):

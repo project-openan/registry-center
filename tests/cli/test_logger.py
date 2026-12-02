@@ -27,6 +27,8 @@ from pathlib import Path
 from loguru import logger
 from agent_registry.cli.logger import CLILogger, cli_logger
 
+pytestmark = pytest.mark.unit
+
 
 class TestCLILogger:
     """CLILogger basic tests"""

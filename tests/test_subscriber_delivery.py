@@ -30,6 +30,8 @@ from agent_registry.broadcast.outbox import FileOutbox, MemoryOutbox, SqlOutbox
 from agent_registry.broadcast.subscriptions import MemorySubscriptionStore, Subscription
 from agent_registry.persistence.sqlite_storage import SQLiteStorage
 
+pytestmark = pytest.mark.unit
+
 
 def _event(name="a1", organization="org1"):
     return build_event(EventType.AGENT_REGISTERED,

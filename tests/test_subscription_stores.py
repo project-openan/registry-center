@@ -23,6 +23,8 @@ from agent_registry.broadcast.subscriptions import (
 )
 from agent_registry.persistence.sqlite_storage import SQLiteStorage
 
+pytestmark = pytest.mark.unit
+
 
 def test_memory_store_close_is_a_no_op():
     store = MemorySubscriptionStore()

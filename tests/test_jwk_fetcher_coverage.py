@@ -20,6 +20,8 @@ from jwt import PyJWK
 from agent_registry.signature.jwk_fetcher import JWKFetcher
 from agent_registry.signature.models import JWK, JWKS
 
+pytestmark = pytest.mark.unit
+
 ALLOWED_HOST = "keys.example.com"
 JKU = "https://keys.example.com/jwks.json"
 

@@ -24,6 +24,8 @@ from unittest.mock import MagicMock
 from agent_registry.signature.jwk_fetcher import JWKFetcher
 from agent_registry.signature.models import JWKS
 
+pytestmark = pytest.mark.unit
+
 
 def _jwks_response_body() -> dict:
     return {
