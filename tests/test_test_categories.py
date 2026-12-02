@@ -9,6 +9,7 @@ If this check breaks, nothing else turns red: mislabelled tests simply slip into
 the wrong CI pass. These tests pin each rule so a broken check fails loudly.
 """
 
+import ast
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,6 +21,31 @@ import conftest
 pytestmark = pytest.mark.unit
 
 TESTS_DIR = Path(__file__).resolve().parent
+
+# How a fixture reaches a real database in this suite: it reads the PG_TEST_*,
+# MYSQL_TEST_* or GAUSS_TEST_* connection variables, or opens a bolt:// URL for
+# Neo4j (tests/TEST_DESIGN.md section 0).
+REAL_DB_CONNECTION_MARKERS = ('PG_TEST_', 'MYSQL_TEST_', 'GAUSS_TEST_', 'bolt://')
+
+
+def source_files():
+    return [(p, p.read_text(encoding='utf-8')) for p in sorted(TESTS_DIR.rglob('*.py'))]
+
+
+def is_fixture(decorator):
+    target = decorator.func if isinstance(decorator, ast.Call) else decorator
+    return ((isinstance(target, ast.Attribute) and target.attr == 'fixture')
+            or (isinstance(target, ast.Name) and target.id == 'fixture'))
+
+
+def fixture_definitions():
+    """Yield (path, name, argument names, source) for every fixture under tests/."""
+    for path, source in source_files():
+        for node in ast.walk(ast.parse(source)):
+            if (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and any(is_fixture(d) for d in node.decorator_list)):
+                yield (path, node.name, {a.arg for a in node.args.args},
+                       ast.get_source_segment(source, node) or '')
 
 
 def fake_item(nodeid, *marks, fixtures=()):
@@ -80,12 +106,18 @@ def test_hook_lists_the_first_twenty_problems_and_counts_the_rest():
 
 
 def test_hook_accepts_a_correctly_classified_collection():
-    run_hook([fake_item('t::ok', pytest.mark.unit)])
+    items = [fake_item('t::ok', pytest.mark.unit)]
+    assert run_hook(items) is None
+    assert [i.nodeid for i in items] == ['t::ok']  # nothing deselected or dropped
 
 
 def test_hook_leaves_collect_only_runs_alone():
     # scripts/run_ci_shards.py counts tests with --co; that must never fail here.
-    run_hook([fake_item('t::bare')], collectonly=True)
+    items = [fake_item('t::bare')]
+    with pytest.raises(pytest.UsageError):
+        run_hook(items)  # the same collection fails a real run ...
+    assert run_hook(items, collectonly=True) is None  # ... but not a --co run
+    assert [i.nodeid for i in items] == ['t::bare']
 
 
 def test_hook_is_registered_to_run_before_marker_deselection(request):
@@ -111,6 +143,37 @@ def test_categories_are_registered_and_markers_are_strict(request):
 
 def test_every_real_database_fixture_name_is_defined():
     # A misspelt name here would silently switch the rule off.
-    sources = '\n'.join(p.read_text(encoding='utf-8') for p in TESTS_DIR.rglob('*.py'))
-    for name in conftest.REAL_DB_FIXTURES:
-        assert re.search(rf'^\s*(async\s+)?def {name}\(', sources, re.M), name
+    defined = {name for _, name, _, _ in fixture_definitions()}
+    assert conftest.REAL_DB_FIXTURES <= defined, conftest.REAL_DB_FIXTURES - defined
+
+
+def test_every_fixture_that_connects_to_a_database_is_covered():
+    # The reverse direction: a new fixture that opens a real database connection
+    # must be listed in REAL_DB_FIXTURES or build on a listed one; otherwise a
+    # unit-marked test could use it and pass the check.
+    uncovered = [
+        f'{path.relative_to(TESTS_DIR)}::{name}'
+        for path, name, args, source in fixture_definitions()
+        if any(m in source for m in REAL_DB_CONNECTION_MARKERS)
+        and name not in conftest.REAL_DB_FIXTURES
+        and not args & conftest.REAL_DB_FIXTURES
+    ]
+    assert uncovered == []
+
+
+def test_connection_scan_finds_the_known_base_fixtures():
+    # Keeps the scan above honest: if the convention changed, it would find nothing.
+    connecting = {name for _, name, _, source in fixture_definitions()
+                  if any(m in source for m in REAL_DB_CONNECTION_MARKERS)}
+    assert {'pg_config', 'mysql_config', 'real_neo4j_driver'} <= connecting
+
+
+def test_no_test_pulls_a_real_database_fixture_through_getfixturevalue():
+    # request.getfixturevalue() is invisible to item.fixturenames, so a database
+    # fixture fetched that way would bypass the check (TEST_DESIGN.md section 0).
+    pattern = re.compile(r'getfixturevalue\(\s*[\'"](\w+)[\'"]')
+    offenders = [f'{path.relative_to(TESTS_DIR)}: {name}'
+                 for path, source in source_files() if path.name != Path(__file__).name
+                 for name in pattern.findall(source)
+                 if name in conftest.REAL_DB_FIXTURES]
+    assert offenders == []

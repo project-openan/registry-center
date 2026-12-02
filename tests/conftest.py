@@ -29,7 +29,9 @@ TEST_CATEGORIES = ("unit", "integration", "performance")
 
 # Fixtures that reach a real database. A test requesting one of them, directly or
 # through another fixture (``item.fixturenames`` is transitive), is integration by
-# definition, whatever its file default says.
+# definition, whatever its file default says. ``request.getfixturevalue()`` calls are
+# not visible here, so they must not be used for these fixtures; tests/
+# test_test_categories.py checks that, and that every connecting fixture is listed.
 REAL_DB_FIXTURES = frozenset({
     "pg_config", "gauss_config", "mysql_config",
     "postgresql_storage_config", "gauss_storage_config", "mysql_storage_config",

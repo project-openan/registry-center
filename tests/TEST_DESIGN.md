@@ -49,11 +49,23 @@ node id，三种情况：
 2. 同时标了 `integration` 和 `performance`；
 3. 请求了真实数据库 fixture（`REAL_DB_FIXTURES`，含间接依赖）却没有标 `integration`。
 
-新增真实数据库 fixture 时，须同时把它加入 `tests/conftest.py` 的 `REAL_DB_FIXTURES`。
+**真实数据库 fixture 的约定**：直接连接真实数据库的 fixture 从 `PG_TEST_*`、`MYSQL_TEST_*`、
+`GAUSS_TEST_*` 环境变量读取连接信息（Neo4j 使用 `bolt://` 地址）。新增这样的 fixture 时，须把它加入
+`tests/conftest.py` 的 `REAL_DB_FIXTURES`，或让它依赖名单中已有的 fixture。
+`tests/test_test_categories.py` 双向校验：名单中的名字必须是真实存在的 fixture，按上述约定连接数据库的
+fixture 也必须被名单覆盖。
+
+**已知限制**：守卫依据 `item.fixturenames`，只能看到静态声明（参数、`usefixtures`、autouse）的
+fixture；在函数体内用 `request.getfixturevalue(...)` 取得的 fixture 对它不可见。因此不要用
+`getfixturevalue` 获取真实数据库 fixture，`tests/test_test_categories.py` 会检查以字符串字面量
+传入的名字。
 
 **CI 中的运行方式**：`scripts/run_ci_shards.py` 在 backend-tests 作业里分两轮跑，覆盖率数据
 追加到同一份 `.coverage`：先 `-m "not integration and not performance"`，再 `-m integration`；
-85% 门禁按合并后的数据计算。收集与分块运行使用同一个 `-m` 表达式。
+85% 门禁按合并后的数据计算。收集与分块运行使用同一个 `-m` 表达式。单元用例每块最多 500 条，
+集成用例每块最多 50 条（它们会拉起服务、子进程和真实数据库连接，正是触发静默崩溃的负载）。
+崩溃类退出重试一次，重试成功即视为通过；退出码 4（用法错误，例如分类违规）是确定性错误，不重试。
+无法导入的测试模块不会被静默跳过：其余用例照常运行，作业在最后失败并列出原因。
 
 ## 1. 三条基本要求
 
@@ -214,7 +226,8 @@ export MYSQL_TEST_HOST=127.0.0.1 MYSQL_TEST_PORT=3306 MYSQL_TEST_DB=registry_cen
 | `test_audit_logger.py` | —（行为陈述命名） | 8 | 审计日志 JSON-lines 写入与安全轮转（降级不抛） |
 | `test_jwk_provider.py` | —（行为陈述命名） | 6 | 证书→JWK 派生（kid/缓存/CertLoadError；EC 分支缺陷登记见 §10 追加） |
 | `test_subscription_stores.py` | —（行为陈述命名） | 7 | 订阅持久化三形态（memory/file/SQL-SQLite 代跑）+ 损坏文件降级 |
-| `test_test_categories.py` | —（行为陈述命名） | 21 | `tests/conftest.py` 测试分类守卫（§0）：三类违规、20 条上限、`--co` 跳过、tryfirst 注册、真实数据库 fixture 名单 |
+| `test_test_categories.py` | —（行为陈述命名） | 24 | `tests/conftest.py` 测试分类守卫（§0）：三类违规、20 条上限、`--co` 跳过、tryfirst 注册、真实数据库 fixture 名单双向校验、`getfixturevalue` 禁用 |
+| `test_run_ci_shards.py` | —（行为陈述命名） | 7 | `scripts/run_ci_shards.py`：整文件分块与各轮块大小、重试策略（重试成功不计失败、退出码 4 不重试）、收集失败不静默 |
 
 ## 10. 缺陷修复记录（2026-11-20）
 

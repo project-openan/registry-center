@@ -27,6 +27,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 CHUNK_SIZE = 500
 PASSES = ('not integration and not performance', 'integration')
+# Integration tests spawn servers, CLI subprocesses and real database connections,
+# the load that triggers the silent crash, so they run in smaller chunks.
+CHUNK_SIZES = {'integration': 50}
+USAGE_ERROR = 4  # pytest exit code for a usage error, e.g. a misclassified test
 
 
 def collect(markexpr: str) -> tuple:
@@ -54,12 +58,12 @@ def collect(markexpr: str) -> tuple:
     return counts, ok
 
 
-def chunked(counts: dict) -> list:
+def chunked(counts: dict, size: int = CHUNK_SIZE) -> list:
     ordered = sorted(counts)  # tests/cli/ sorts before tests/test_*.py
     chunks, cur, n = [], [], 0
     for f in ordered:
         c = counts[f]
-        if cur and n + c > CHUNK_SIZE:
+        if cur and n + c > size:
             chunks.append(cur)
             cur, n = [], 0
         cur.append(f)
@@ -75,7 +79,7 @@ def run_pass(markexpr: str) -> list:
     Returns the shards that kept failing after the retry.
     """
     counts, collected_ok = collect(markexpr)
-    chunks = chunked(counts)
+    chunks = chunked(counts, CHUNK_SIZES.get(markexpr, CHUNK_SIZE))
     print(f'--- pass -m "{markexpr}": collected {sum(counts.values())} tests '
           f'in {len(counts)} files; split into {len(chunks)} chunks', flush=True)
 
@@ -93,8 +97,15 @@ def run_pass(markexpr: str) -> list:
                 cwd=str(REPO))
             if r.returncode in (0, 5):
                 break
+            if r.returncode == USAGE_ERROR:
+                # Deterministic (e.g. a misclassified test): a retry cannot help.
+                print(f'shard {i} exited {r.returncode} (usage error); not retried',
+                      flush=True)
+                failed_shards.append(f'{markexpr}: {i}')
+                break
             if attempt == 1:
                 print(f'shard {i} exited {r.returncode}; retrying once', flush=True)
+            else:
                 failed_shards.append(f'{markexpr}: {i}')
     return failed_shards
 
