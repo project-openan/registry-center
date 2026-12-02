@@ -26,6 +26,8 @@ from unittest.mock import patch, MagicMock
 from a2a.types import AgentCard
 from agent_registry.core import RegistryCore, make_agent_key
 
+pytestmark = pytest.mark.unit
+
 
 class TestRegistryCoreFileMode:
     """Unit tests for RegistryCore in file persistence mode."""

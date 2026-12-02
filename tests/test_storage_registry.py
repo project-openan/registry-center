@@ -15,6 +15,8 @@ from unittest.mock import patch, MagicMock
 
 from agent_registry.persistence import StorageRegistry
 
+pytestmark = pytest.mark.unit
+
 
 class TestStorageRegistryFactory:
     """Test StorageRegistry.get_backend dispatch logic."""

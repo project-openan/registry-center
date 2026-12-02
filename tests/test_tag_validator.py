@@ -27,6 +27,8 @@ Tests the TagValidator class for tag validation rules:
 import pytest
 from agent_registry.internal.utils.tag_validator import TagValidator
 
+pytestmark = pytest.mark.unit
+
 
 class TestTagValidator:
     """Test TagValidator class"""

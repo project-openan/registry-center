@@ -23,7 +23,11 @@ HTTPS smoke (real certs + client cert) is part of the end-to-end
 acceptance checklist (task 8.2).
 """
 
+import pytest
+
 from agent_registry.integration.listener import ThirdPartyAccessServer
+
+pytestmark = pytest.mark.unit
 
 
 class TestListenerGate:

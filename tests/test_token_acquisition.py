@@ -24,6 +24,8 @@ from common.util.authenticate_util import AuthFailureReason, AuthenticationError
 from tests.fakes.integration import FakeRegistry, StubAuthnHandler, make_third_party_principal
 import agent_registry.registry_instance as registry_instance
 
+pytestmark = pytest.mark.unit
+
 PATH = '/integration/v1/oauth2/token'
 FORM = {'grant_type': 'client_credentials', 'scope': 'registry.read'}
 

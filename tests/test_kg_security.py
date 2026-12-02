@@ -23,6 +23,8 @@ from common.custom.interface_type import InterfaceType
 from common.util.authenticate_util import Principal
 from unittest.mock import AsyncMock, MagicMock
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def client(monkeypatch):

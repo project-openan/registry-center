@@ -31,6 +31,8 @@ from agent_registry.persistence.file_storage import FileStorage
 from agent_registry.persistence.sql_backend import SqlStorageBackend
 from agent_registry.persistence.sqlite_storage import SQLiteStorage
 
+pytestmark = pytest.mark.unit
+
 
 def _card(name="a1", organization="org1"):
     return AgentCard(

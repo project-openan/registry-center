@@ -37,6 +37,8 @@ import agent_registry.persistence.postgresql_storage as postgresql_storage_mod
 from agent_registry.internal.protocols.actions import Action
 from agent_registry.persistence.sql_queries import GaussDBQueries, MySQLQueries, PostgreSQLQueries
 
+pytestmark = pytest.mark.unit
+
 
 # ==========================================================================
 # TC-CONN: persistence/connection.py

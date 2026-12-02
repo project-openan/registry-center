@@ -1,0 +1,30 @@
+# Copyright (c) 2026 Huawei Technologies Co., Ltd.
+# All Rights Reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# Tests marked performance (#54). Timing-sensitive, so they stay out of the PR
+# gate in ci.yml and run nightly or on demand instead.
+name: Performance
+
+on:
+  schedule:
+    - cron: '17 2 * * *'  # nightly, 02:17 UTC
+  workflow_dispatch:
+
+jobs:
+  performance-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PYTHONPATH: .
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Run performance tests
+        run: python -m pytest tests -m performance -q --tb=short

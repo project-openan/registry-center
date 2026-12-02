@@ -48,6 +48,8 @@ from common.cert.cert_cn_parser import (
     validate_cn,
 )
 
+pytestmark = pytest.mark.unit
+
 
 # --------------------------------------------------------------------------
 # TC-DIGEST: agent_registry/integration/token_digest.py

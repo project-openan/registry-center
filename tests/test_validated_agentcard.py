@@ -48,6 +48,8 @@ from agent_registry.model.blacklist_config import (
     DANGEROUS_SKILL_BLACKLIST_CN
 )
 
+pytestmark = pytest.mark.unit
+
 
 def create_mock_skill(name: str, description: str, tags: list):
     """Create a mock AgentSkill object"""

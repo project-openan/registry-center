@@ -36,6 +36,8 @@ from cryptography.x509.oid import NameOID
 
 from agent_registry.integration.listener import ThirdPartyAccessServer
 
+pytestmark = pytest.mark.integration
+
 
 def _free_port() -> int:
     sock = socket.socket()

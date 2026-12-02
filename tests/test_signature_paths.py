@@ -49,6 +49,8 @@ from agent_registry.signature.jwk_fetcher import JWKFetcher
 from agent_registry.signature.public_key_manager import PublicKeyManager
 from agent_registry.signature.storage import StoragePath
 
+pytestmark = pytest.mark.unit
+
 ORG = "OrgA"
 AGENT = "agent-a"
 PROVIDER_URL = "https://orga.example"

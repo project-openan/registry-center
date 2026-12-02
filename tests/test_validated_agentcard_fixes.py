@@ -25,6 +25,8 @@ from agent_registry.signature.agent_card_signature_validator import (
     AgentCardSignatureValidator,
 )
 
+pytestmark = pytest.mark.unit
+
 
 class TestSignatureBase64Padding:
     def test_no_padding_needed(self):

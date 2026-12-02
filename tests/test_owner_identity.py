@@ -62,6 +62,8 @@ from agent_registry.persistence.base import AgentRecord
 from agent_registry.server import app, get_registry, get_registry_signer, get_signature_validator
 from test_integration_cert_auth import _free_port, _gen_key, _make_cert, _write_cert, _write_key
 
+pytestmark = pytest.mark.unit
+
 VALID_AGENT_CARD = {
     "name": "TestAgent",
     "provider": {"organization": "TestOrg", "url": "https://test.org"},
@@ -464,6 +466,7 @@ def main_port_server(main_port_pki, monkeypatch):
         app.dependency_overrides.clear()
 
 
+@pytest.mark.integration
 class TestOwnerAuthorizationOverMutualTLS:
 
     def test_certificate_owner_may_update(self, main_port_pki, main_port_server):

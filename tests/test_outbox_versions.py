@@ -32,6 +32,8 @@ from agent_registry.broadcast.outbox import (
 )
 from agent_registry.persistence.sqlite_storage import SQLiteStorage
 
+pytestmark = pytest.mark.unit
+
 
 def _event(name="a1", organization="org1"):
     return build_event(EventType.AGENT_REGISTERED,
@@ -275,21 +277,26 @@ def _assert_unique_and_contiguous(storage, writers=4, per_writer=10):
     assert sorted(versions) == list(range(min(versions), min(versions) + len(versions)))
 
 
+@pytest.mark.integration
 def test_postgresql_version_allocation_is_commit_ordered(clean_pg_tables):
     _assert_commit_order(clean_pg_tables)
 
 
+@pytest.mark.integration
 def test_postgresql_concurrent_versions_are_unique_and_contiguous(clean_pg_tables):
     _assert_unique_and_contiguous(clean_pg_tables)
 
 
+@pytest.mark.integration
 def test_gaussdb_version_allocation_is_commit_ordered(clean_gauss_tables):
     _assert_commit_order(clean_gauss_tables)
 
 
+@pytest.mark.integration
 def test_mysql_version_allocation_is_commit_ordered(clean_mysql_tables):
     _assert_commit_order(clean_mysql_tables)
 
 
+@pytest.mark.integration
 def test_mysql_concurrent_versions_are_unique_and_contiguous(clean_mysql_tables):
     _assert_unique_and_contiguous(clean_mysql_tables)

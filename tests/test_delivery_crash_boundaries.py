@@ -21,6 +21,8 @@ from agent_registry.broadcast.subscriptions import MemorySubscriptionStore, Subs
 from agent_registry.persistence.sql_backend import SqlStorageBackend
 from agent_registry.persistence.sqlite_storage import SQLiteStorage
 
+pytestmark = pytest.mark.unit
+
 
 def event(kind=EventType.AGENT_UPDATED):
     return build_event(kind, {'name': 'same', 'organization': 'org',

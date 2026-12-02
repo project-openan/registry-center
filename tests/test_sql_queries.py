@@ -17,6 +17,8 @@ from agent_registry.persistence.sql_queries import (
     PostgreSQLQueries, SQLiteQueries, GaussDBQueries, MySQLQueries
 )
 
+pytestmark = pytest.mark.unit
+
 
 # The contract: every backend must define these query names.
 REQUIRED_QUERY_NAMES = {

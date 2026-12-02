@@ -8,6 +8,8 @@ import pytest
 
 from agent_registry import healthcheck
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def setup(monkeypatch):

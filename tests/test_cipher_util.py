@@ -14,6 +14,8 @@ import pytest
 
 from common.util import cipher_util
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture(autouse=True)
 def isolate_key(monkeypatch, tmp_path):

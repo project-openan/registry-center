@@ -33,6 +33,8 @@ from cryptography.x509.oid import ExtendedKeyUsageOID
 
 from common.cert.certificate_generator import CertificateGenerator
 
+pytestmark = pytest.mark.unit
+
 PASSWORD = "Test-only!Password1"
 
 
@@ -159,6 +161,7 @@ def test_cli_rejects_password_with_boundary_whitespace_before_writing_files(tmp_
     assert list(tmp_path.iterdir()) == []
 
 
+@pytest.mark.integration
 def test_issued_client_certificate_completes_mutual_tls(tmp_path):
     import generate_selfsign_cert as cli
 
@@ -224,6 +227,7 @@ def tls_endpoint(tmp_path):
         assert not thread.is_alive()
 
 
+@pytest.mark.integration
 @pytest.mark.parametrize("hostname", ["127.0.0.1", "localhost", "::1"])
 def test_real_tls_validates_certificate_chain_and_hostname(tls_endpoint, hostname):
     address, context = tls_endpoint
@@ -234,6 +238,7 @@ def test_real_tls_validates_certificate_chain_and_hostname(tls_endpoint, hostnam
         assert tls.recv(1024).startswith(b"HTTP/1.0 200")
 
 
+@pytest.mark.integration
 def test_real_tls_still_rejects_an_unlisted_ip(tls_endpoint):
     address, context = tls_endpoint
     with socket.create_connection(address, timeout=3) as tcp, \

@@ -24,6 +24,8 @@ from unittest.mock import AsyncMock, MagicMock
 from fastapi import Request, status
 from fastapi.responses import JSONResponse
 
+pytestmark = pytest.mark.unit
+
 
 class TestConnectionLimitMiddleware:
     """Tests for ConnectionLimitMiddleware."""

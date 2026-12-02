@@ -16,7 +16,12 @@
 #    under the License.
 import unittest
 import string
+
+import pytest
+
 from common.cert.password_generator import PasswordGenerator
+
+pytestmark = pytest.mark.unit
 
 
 class TestPasswordGenerator(unittest.TestCase):

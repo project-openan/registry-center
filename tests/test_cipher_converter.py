@@ -14,6 +14,8 @@ import pytest
 
 from agent_registry.cipher_converter import CipherConverter
 
+pytestmark = pytest.mark.unit
+
 
 class TestConvert:
     def test_known_suites_map_to_openssl_names(self):

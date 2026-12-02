@@ -12,6 +12,8 @@ import pytest
 
 from common.util.database_config import DatabaseConfigError, DatabaseProfile, load_profile
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture(autouse=True)
 def clean_environment(monkeypatch):

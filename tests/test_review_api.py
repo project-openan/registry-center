@@ -19,6 +19,8 @@ from agent_registry.broadcast.event_bus import EventBus
 from agent_registry.broadcast.outbox import SqlOutbox
 from agent_registry.core import RegistryCore
 
+pytestmark = pytest.mark.unit
+
 BASE = '/rest/v1/registry-center/agent-cards'
 
 

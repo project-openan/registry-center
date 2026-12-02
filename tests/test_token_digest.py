@@ -16,6 +16,8 @@ import pytest
 from agent_registry.integration import token_digest
 from agent_registry.integration.authn import token_fingerprint
 
+pytestmark = pytest.mark.unit
+
 DEFAULT_KEY_ENV = 'INTEGRATION_TOKEN_HMAC_KEY'
 
 

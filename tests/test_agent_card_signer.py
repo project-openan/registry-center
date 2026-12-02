@@ -19,6 +19,8 @@ from unittest.mock import Mock, patch, MagicMock
 from a2a.types import AgentCard, AgentCardSignature
 from agent_registry.agent_registry.agent_card_signer import AgentCardSigner
 
+pytestmark = pytest.mark.unit
+
 
 def test_is_enabled_true():
     with patch('agent_registry.agent_registry.agent_card_signer.AgentCardSigner._load_credentials'), \

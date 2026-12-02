@@ -44,6 +44,8 @@ from common.cert.x509_obj import CertObj, X509Obj
 from common.util.conf_obj import ConfObj
 from common.util.validation_result import ValidationResult
 
+pytestmark = pytest.mark.unit
+
 PASSWORD = "RegTest#2026"
 NOT_AFTER = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=30)
 

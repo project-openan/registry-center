@@ -19,6 +19,8 @@ from psycopg2 import sql as pg_sql
 from agent_registry.persistence import connection
 from agent_registry.persistence.sql_queries import PostgreSQLQueries
 
+pytestmark = pytest.mark.unit
+
 SHARED_DDL = (
     PostgreSQLQueries.CREATE_TABLE.value,
     PostgreSQLQueries.ADD_COLUMN_STATUS.value,

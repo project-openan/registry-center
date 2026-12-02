@@ -19,6 +19,8 @@ import pytest
 
 from common.log.audit_logger import AuditLogger
 
+pytestmark = pytest.mark.unit
+
 BACKUP_COUNT = 4  # audit_log_backup_count default 5 -> backup_count = 4
 
 

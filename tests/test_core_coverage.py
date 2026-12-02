@@ -51,6 +51,8 @@ from agent_registry.model.agent_layer import UNKNOWN_LAYER
 from agent_registry.persistence.base import AgentRecord
 from agent_registry.status import DISCOVERABLE_STATUS, PENDING_STATUS
 
+pytestmark = pytest.mark.unit
+
 
 # --------------------------------------------------------------------------
 # helpers / fakes

@@ -29,6 +29,8 @@ from agent_registry.signature.agent_card_signature_validator import (
     ProtectedHeader,
 )
 
+pytestmark = pytest.mark.unit
+
 
 class TestValidationResult:
     def test_valid_result(self):

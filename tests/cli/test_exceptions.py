@@ -34,6 +34,8 @@ from agent_registry.cli.exceptions import (
     CommandConflictError,
 )
 
+pytestmark = pytest.mark.unit
+
 
 class TestCLIError:
     """CLIError base class tests"""

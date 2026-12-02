@@ -25,6 +25,8 @@ from agent_registry.agent_registry.signature_certificate_manager import (
     CertificateValidationError
 )
 
+pytestmark = pytest.mark.unit
+
 
 def test_certificate_not_found():
     non_existent_path = "non_existent_cert.pem"

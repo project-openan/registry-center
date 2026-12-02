@@ -18,11 +18,15 @@
 import time
 import statistics
 
+import pytest
+
 from agent_registry.model.blacklist_config import (
     PROMPT_INJECTION_BLACKLIST_ALL,
     DANGEROUS_SKILL_BLACKLIST_ALL,
     MASTER_BLACKLIST_ALL
 )
+
+pytestmark = pytest.mark.performance
 
 
 def check_blacklist_old(text: str, blacklist: list, field_name: str):

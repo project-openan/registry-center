@@ -26,6 +26,8 @@ from agent_registry.cli.registry import CommandRegistry, SubcommandResolver
 from agent_registry.cli.exceptions import CommandConflictError
 from argparse import Namespace
 
+pytestmark = pytest.mark.unit
+
 
 class MockCommand1(BaseCommand):
     """Test command 1"""

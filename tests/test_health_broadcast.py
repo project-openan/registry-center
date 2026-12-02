@@ -33,6 +33,8 @@ from agent_registry.health.sweeper import HealthSweeper
 from agent_registry.persistence.base import AgentRecord
 from agent_registry.server import _enqueue_drop_oldest, app, get_registry
 
+pytestmark = pytest.mark.unit
+
 
 T0 = datetime(2026, 9, 17, 12, 0, 0, tzinfo=timezone.utc)
 HEALTH_CONFIG = {

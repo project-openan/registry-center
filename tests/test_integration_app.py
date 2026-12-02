@@ -43,6 +43,8 @@ from common.util.authenticate_util import (
     Principal,
 )
 
+pytestmark = pytest.mark.unit
+
 _FakeRecord = FakeRecord
 _FakeRegistry = FakeRegistry
 _StubAuthnHandler = StubAuthnHandler

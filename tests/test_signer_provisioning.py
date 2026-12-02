@@ -18,6 +18,8 @@ from fastapi import HTTPException
 from agent_registry import server as server_module
 from agent_registry.agent_registry.agent_card_signer import AgentCardSigner
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def signer_env(tmp_path, monkeypatch):

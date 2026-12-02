@@ -31,6 +31,8 @@ from agent_registry.signature.agent_card_signature_validator import (
     AgentCardSignatureValidator, ValidationResult
 )
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture(autouse=True)
 def endpoint_policy(monkeypatch):

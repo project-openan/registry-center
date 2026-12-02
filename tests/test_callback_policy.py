@@ -11,6 +11,8 @@ from agent_registry.broadcast.events import EventType, build_event
 from agent_registry.broadcast.outbox import MemoryOutbox
 from agent_registry.broadcast.subscriptions import MemorySubscriptionStore, Subscription
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.parametrize('url,config', [
     ('https://operator.example/hook', {}),

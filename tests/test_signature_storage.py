@@ -17,6 +17,8 @@ import pytest
 
 from agent_registry.signature.storage import StoragePath
 
+pytestmark = pytest.mark.unit
+
 
 class TestGetStoragePath:
     def test_organization_layout(self):

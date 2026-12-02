@@ -22,6 +22,8 @@ import pytest
 from test_transport_identity_contract import _materials
 from cryptography.hazmat.primitives import serialization
 
+pytestmark = pytest.mark.integration
+
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "test-only-process-vendor-token"
 

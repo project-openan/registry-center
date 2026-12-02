@@ -26,6 +26,8 @@ import sys
 from io import StringIO
 from agent_registry.cli.output import Output
 
+pytestmark = pytest.mark.unit
+
 
 class TestOutput:
     """Output basic tests"""

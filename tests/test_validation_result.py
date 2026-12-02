@@ -5,7 +5,11 @@
 
 """ValidationResult human-readable rendering used by startup diagnostics."""
 
+import pytest
+
 from common.util.validation_result import ValidationResult
+
+pytestmark = pytest.mark.unit
 
 
 def test_str_includes_validity_and_message():

@@ -24,6 +24,8 @@ import pytest
 
 from common.util import ssl_config
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.parametrize('mode', [0o600, 0o700])
 def test_secure_mount_needs_no_write(monkeypatch, mode):

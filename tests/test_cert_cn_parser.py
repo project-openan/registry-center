@@ -19,6 +19,8 @@ from common.cert.cert_cn_parser import (
 )
 from common.cert.x509_obj import CertObj
 
+pytestmark = pytest.mark.unit
+
 
 class TestExtractCnFromSubject:
     def test_returns_cn_value_from_rfc4514_subject(self):

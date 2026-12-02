@@ -30,6 +30,8 @@ from agent_registry.main_auth import MainTokenPolicy
 from agent_registry.signature.public_address import registry_jku_url
 from common.util.authenticate_util import CallerRole, Principal
 
+pytestmark = pytest.mark.unit
+
 
 def _materials(tmp_path, prefix="test"):
     key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
@@ -50,6 +52,7 @@ def _materials(tmp_path, prefix="test"):
     return cert_path, key_path, password, key
 
 
+@pytest.mark.integration
 @pytest.mark.parametrize("protocol", ["http", "https"])
 def test_real_main_port_bearer_discovery_and_signed_card(protocol, tmp_path, monkeypatch):
     from agent_registry import server, main_auth

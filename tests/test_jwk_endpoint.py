@@ -20,6 +20,8 @@ from unittest.mock import Mock, patch, MagicMock
 from agent_registry.agent_registry.jwk_provider import JWKProvider, CertLoadError
 from jwt.api_jwk import PyJWK
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture(scope="module")
 def client():
