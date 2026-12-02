@@ -14,8 +14,11 @@
     "preview": "vite preview",
     "coverage": "node --test --experimental-test-coverage tests/*.test.js"
   },
+  "overrides": {
+    "follow-redirects": "^1.16.3"
+  },
   "dependencies": {
-    "axios": "^1.16.0",
+    "axios": "^1.20.0",
     "framer-motion": "^12.38.0",
     "i18next": "^25.8.20",
     "i18next-browser-languagedetector": "^8.2.1",
