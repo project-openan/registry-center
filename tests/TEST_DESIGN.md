@@ -62,7 +62,7 @@ fixture；在函数体内用 `request.getfixturevalue(...)` 取得的 fixture �
 
 **CI 中的运行方式**：`scripts/run_ci_shards.py` 在 backend-tests 作业里分两轮跑，覆盖率数据
 追加到同一份 `.coverage`：先 `-m "not integration and not performance"`，再 `-m integration`；
-85% 门禁按合并后的数据计算。收集与分块运行使用同一个 `-m` 表达式。单元用例每块最多 500 条，
+95% 门禁按合并后的数据计算。收集与分块运行使用同一个 `-m` 表达式。单元用例每块最多 500 条，
 集成用例每块最多 50 条（它们会拉起服务、子进程和真实数据库连接，正是触发静默崩溃的负载）。
 崩溃类退出重试一次，重试成功即视为通过；退出码 4（用法错误，例如分类违规）是确定性错误，不重试。
 无法导入的测试模块不会被静默跳过：其余用例照常运行，作业在最后失败并列出原因。
@@ -130,7 +130,7 @@ def test_tag_empty_name_rejected():
 
 ## 6. 覆盖率要求与口径
 
-- **语句覆盖率 ≥ 85%**（`.coveragerc` 中 `fail_under = 85`，CI 强制执行，不达标即失败）。
+- **语句覆盖率 ≥ 95%**（`.coveragerc` 中 `fail_under = 95`，CI 强制执行，不达标即失败）。
 - 统计口径：`agent_registry` + `common` 全量 Python 代码（排除 tests/venv/__pycache__），
   即"全量后端代码"，当前分母约 12 700 条语句。
 - 新增文件不得拉低整体：**单个被测文件覆盖 < 60% 即视为不合格**，需说明理由。
@@ -171,7 +171,7 @@ export MYSQL_TEST_HOST=127.0.0.1 MYSQL_TEST_PORT=3306 MYSQL_TEST_DB=registry_cen
 | 测试文件 / 测试函数 | 95 / 2451（含参数化） |
 | 执行结果（本地含真实 PG16 + MySQL8） | **2451 passed, 8 skipped, 1 xfailed, 0 failed**，约 113 s |
 | 语句覆盖率 | **93.2%**（11517 / 12352，未覆盖 835） |
-| CI 门槛 | 85%（`.coveragerc` `fail_under`），不达标即失败 |
+| CI 门槛 | 95%（`.coveragerc` `fail_under`），不达标即失败 |
 | 变异守卫 | `tests/mutation_check.py` 9 个变异体**全部被杀** |
 
 覆盖率从 77.6% 提升到 93.2% 的主要来源：
