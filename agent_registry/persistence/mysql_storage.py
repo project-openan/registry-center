@@ -97,7 +97,8 @@ class MySQLStorage(SqlStorageBackend):
             connect_timeout=connect_timeout,
             charset='utf8mb4',
         )
-        logger.info("MySQL connection pool initialized")
+        logger.info("MySQL connection pool initialized (host={}, port={}, database={}, user={})",
+                    host, port, database, user)
 
         instance = cls(connection_pool)
         instance._ensure_table_exists(connection_pool)

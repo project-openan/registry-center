@@ -65,7 +65,8 @@ class GaussDBStorage(SqlStorageBackend):
 
         connection_pool = build_pg_pool(host, port, database, user, password,
                                         min_size, max_size, connect_timeout)
-        logger.info("GaussDB connection pool initialized")
+        logger.info("GaussDB connection pool initialized (host={}, port={}, database={}, user={})",
+                    host, port, database, user)
 
         instance = cls(connection_pool)
         instance._ensure_table_exists(connection_pool)

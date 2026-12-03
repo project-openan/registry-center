@@ -348,29 +348,29 @@ class SqlStorageBackend(StorageBackend):
         """Convert tag to FIND_BY_TAG parameter. Override for JSONB backends."""
         return tag
 
-    def _get_agent_fields(self, agent: AgentCard, owner: Optional[str] = None,
-                          status: str = 'published',
-                          layer: str = UNKNOWN_LAYER) -> tuple:
+    @staticmethod
+    def _card_data_fields(agent: AgentCard) -> tuple:
         agent_dict = MessageToDict(agent, preserving_proto_field_name=True)
-        now = datetime.now(timezone.utc)
-        layer = default_layer(layer)
         return (
-            agent.name,
-            agent.provider.organization,
-            owner,
             agent_dict.get('description'),
             agent_dict.get('documentation_url'),
             agent_dict.get('version'),
-            status,
-            layer,
             json.dumps(agent_dict.get('provider', {})),
             json.dumps(agent_dict.get('capabilities', {})) if agent_dict.get('capabilities') else None,
             json.dumps(agent_dict.get('skills', [])) if agent_dict.get('skills') else None,
             json.dumps(agent_dict.get('default_input_modes', [])) if agent_dict.get('default_input_modes') else None,
             json.dumps(agent_dict.get('default_output_modes', [])) if agent_dict.get('default_output_modes') else None,
             json.dumps(agent_dict),
-            now,
-            now
+        )
+
+    def _get_agent_fields(self, agent: AgentCard, owner: Optional[str] = None,
+                          status: str = 'published',
+                          layer: str = UNKNOWN_LAYER) -> tuple:
+        description, url, version, *documents = self._card_data_fields(agent)
+        now = datetime.now(timezone.utc)
+        return (
+            agent.name, agent.provider.organization, owner,
+            description, url, version, status, default_layer(layer), *documents, now, now,
         )
 
     # ---- StorageBackend implementation ----
@@ -483,46 +483,19 @@ class SqlStorageBackend(StorageBackend):
         agent = Parse(json.dumps(agent_data), AgentCard())
         if agent.name != name or agent.provider.organization != organization:
             raise ValueError('Cannot change primary key(name or organization) during update.')
-        agent_dict = MessageToDict(agent, preserving_proto_field_name=True)
-        # Card edits are not approval operations; preserve governance state.
-        status_value = existing.status or 'published'
-        now = datetime.now(timezone.utc)
+        # A card edit touches the document and its scalar projection atomically.
+        # Approval state is owned by the review operation.
+        target_owner = owner if owner is not None else existing.owner or None
         layer_is_set = layer is not LAYER_UNSET
-        layer_value = normalize_layer(layer) if layer_is_set else None
-
-        if owner is not None:
+        layer_fields = (normalize_layer(layer),) if layer_is_set else ()
+        params = (*self._card_data_fields(agent), *layer_fields, datetime.now(timezone.utc), name, organization)
+        if target_owner is not None:
             query = (self.queries.UPDATE_AGENT_WITH_OWNER_LAYER.value
                      if layer_is_set else self.queries.UPDATE_AGENT_WITH_OWNER.value)
-            params = ((json.dumps(agent_dict), status_value, layer_value, now,
-                       name, organization, owner)
-                      if layer_is_set else
-                      (json.dumps(agent_dict), status_value, now,
-                       name, organization, owner))
-            affected = self._execute_write(
-                query, params
-            )
+            params = (*params, target_owner)
         else:
-            if existing and existing.owner:
-                query = (self.queries.UPDATE_AGENT_WITH_OWNER_LAYER.value
-                         if layer_is_set else self.queries.UPDATE_AGENT_WITH_OWNER.value)
-                params = ((json.dumps(agent_dict), status_value, layer_value, now,
-                           name, organization, existing.owner)
-                          if layer_is_set else
-                          (json.dumps(agent_dict), status_value, now,
-                           name, organization, existing.owner))
-                affected = self._execute_write(
-                    query, params
-                )
-            else:
-                query = self.queries.UPDATE_AGENT_LAYER.value if layer_is_set else self.queries.UPDATE_AGENT.value
-                params = ((json.dumps(agent_dict), status_value, layer_value, now,
-                           name, organization)
-                          if layer_is_set else
-                          (json.dumps(agent_dict), status_value, now,
-                           name, organization))
-                affected = self._execute_write(
-                    query, params
-                )
+            query = self.queries.UPDATE_AGENT_LAYER.value if layer_is_set else self.queries.UPDATE_AGENT.value
+        affected = self._execute_write(query, params)
         logger.info(f"Updated agent: {name} (org={organization}, owner={owner}), affected={affected}")
         return affected > 0
 

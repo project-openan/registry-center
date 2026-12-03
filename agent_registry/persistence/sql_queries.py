@@ -83,7 +83,8 @@ class PostgreSQLQueries(str, Enum):
     """
 
     UPDATE_AGENT = """
-        UPDATE agent_card SET agent_card_json = %s, status = %s, updated_at = %s
+        UPDATE agent_card SET description = %s, url = %s, version = %s, provider_json = %s, capabilities_json = %s,
+            skills_json = %s, default_input_modes = %s, default_output_modes = %s, agent_card_json = %s, updated_at = %s
         WHERE name = %s AND organization = %s
     """
 
@@ -175,17 +176,20 @@ class PostgreSQLQueries(str, Enum):
     """
 
     UPDATE_AGENT_WITH_OWNER = """
-        UPDATE agent_card SET agent_card_json = %s, status = %s, updated_at = %s
+        UPDATE agent_card SET description = %s, url = %s, version = %s, provider_json = %s, capabilities_json = %s,
+            skills_json = %s, default_input_modes = %s, default_output_modes = %s, agent_card_json = %s, updated_at = %s
         WHERE name = %s AND organization = %s AND (owner = %s OR owner IS NULL)
     """
 
     UPDATE_AGENT_LAYER = """
-        UPDATE agent_card SET agent_card_json = %s, status = %s, layer = %s, updated_at = %s
+        UPDATE agent_card SET description = %s, url = %s, version = %s, provider_json = %s, capabilities_json = %s,
+            skills_json = %s, default_input_modes = %s, default_output_modes = %s, agent_card_json = %s, layer = %s, updated_at = %s
         WHERE name = %s AND organization = %s
     """
 
     UPDATE_AGENT_WITH_OWNER_LAYER = """
-        UPDATE agent_card SET agent_card_json = %s, status = %s, layer = %s, updated_at = %s
+        UPDATE agent_card SET description = %s, url = %s, version = %s, provider_json = %s, capabilities_json = %s,
+            skills_json = %s, default_input_modes = %s, default_output_modes = %s, agent_card_json = %s, layer = %s, updated_at = %s
         WHERE name = %s AND organization = %s AND (owner = %s OR owner IS NULL)
     """
 
@@ -375,22 +379,26 @@ class SQLiteQueries(str, Enum):
     """
 
     UPDATE_AGENT = """
-        UPDATE agent_card SET agent_card_json = ?, status = ?, updated_at = ?
+        UPDATE agent_card SET description = ?, url = ?, version = ?, provider_json = ?, capabilities_json = ?,
+            skills_json = ?, default_input_modes = ?, default_output_modes = ?, agent_card_json = ?, updated_at = ?
         WHERE name = ? AND organization = ?
     """
 
     UPDATE_AGENT_WITH_OWNER = """
-        UPDATE agent_card SET agent_card_json = ?, status = ?, updated_at = ?
+        UPDATE agent_card SET description = ?, url = ?, version = ?, provider_json = ?, capabilities_json = ?,
+            skills_json = ?, default_input_modes = ?, default_output_modes = ?, agent_card_json = ?, updated_at = ?
         WHERE name = ? AND organization = ? AND (owner = ? OR owner IS NULL)
     """
 
     UPDATE_AGENT_LAYER = """
-        UPDATE agent_card SET agent_card_json = ?, status = ?, layer = ?, updated_at = ?
+        UPDATE agent_card SET description = ?, url = ?, version = ?, provider_json = ?, capabilities_json = ?,
+            skills_json = ?, default_input_modes = ?, default_output_modes = ?, agent_card_json = ?, layer = ?, updated_at = ?
         WHERE name = ? AND organization = ?
     """
 
     UPDATE_AGENT_WITH_OWNER_LAYER = """
-        UPDATE agent_card SET agent_card_json = ?, status = ?, layer = ?, updated_at = ?
+        UPDATE agent_card SET description = ?, url = ?, version = ?, provider_json = ?, capabilities_json = ?,
+            skills_json = ?, default_input_modes = ?, default_output_modes = ?, agent_card_json = ?, layer = ?, updated_at = ?
         WHERE name = ? AND organization = ? AND (owner = ? OR owner IS NULL)
     """
 
@@ -647,22 +655,26 @@ class GaussDBQueries(str, Enum):
     """
 
     UPDATE_AGENT = """
-        UPDATE agent_card SET agent_card_json = %s, status = %s, updated_at = %s
+        UPDATE agent_card SET description = %s, url = %s, version = %s, provider_json = %s, capabilities_json = %s,
+            skills_json = %s, default_input_modes = %s, default_output_modes = %s, agent_card_json = %s, updated_at = %s
         WHERE name = %s AND organization = %s
     """
 
     UPDATE_AGENT_WITH_OWNER = """
-        UPDATE agent_card SET agent_card_json = %s, status = %s, updated_at = %s
+        UPDATE agent_card SET description = %s, url = %s, version = %s, provider_json = %s, capabilities_json = %s,
+            skills_json = %s, default_input_modes = %s, default_output_modes = %s, agent_card_json = %s, updated_at = %s
         WHERE name = %s AND organization = %s AND (owner = %s OR owner IS NULL)
     """
 
     UPDATE_AGENT_LAYER = """
-        UPDATE agent_card SET agent_card_json = %s, status = %s, layer = %s, updated_at = %s
+        UPDATE agent_card SET description = %s, url = %s, version = %s, provider_json = %s, capabilities_json = %s,
+            skills_json = %s, default_input_modes = %s, default_output_modes = %s, agent_card_json = %s, layer = %s, updated_at = %s
         WHERE name = %s AND organization = %s
     """
 
     UPDATE_AGENT_WITH_OWNER_LAYER = """
-        UPDATE agent_card SET agent_card_json = %s, status = %s, layer = %s, updated_at = %s
+        UPDATE agent_card SET description = %s, url = %s, version = %s, provider_json = %s, capabilities_json = %s,
+            skills_json = %s, default_input_modes = %s, default_output_modes = %s, agent_card_json = %s, layer = %s, updated_at = %s
         WHERE name = %s AND organization = %s AND (owner = %s OR owner IS NULL)
     """
 
@@ -879,12 +891,14 @@ class MySQLQueries(str, Enum):
     """
 
     UPDATE_AGENT = """
-        UPDATE agent_card SET agent_card_json = %s, status = %s, updated_at = %s
+        UPDATE agent_card SET description = %s, url = %s, version = %s, provider_json = %s, capabilities_json = %s,
+            skills_json = %s, default_input_modes = %s, default_output_modes = %s, agent_card_json = %s, updated_at = %s
         WHERE name = %s AND organization = %s
     """
 
     UPDATE_AGENT_WITH_OWNER = """
-        UPDATE agent_card SET agent_card_json = %s, status = %s, updated_at = %s
+        UPDATE agent_card SET description = %s, url = %s, version = %s, provider_json = %s, capabilities_json = %s,
+            skills_json = %s, default_input_modes = %s, default_output_modes = %s, agent_card_json = %s, updated_at = %s
         WHERE name = %s AND organization = %s AND (owner = %s OR owner IS NULL)
     """
 
@@ -894,12 +908,14 @@ class MySQLQueries(str, Enum):
     """
 
     UPDATE_AGENT_LAYER = """
-        UPDATE agent_card SET agent_card_json = %s, status = %s, layer = %s, updated_at = %s
+        UPDATE agent_card SET description = %s, url = %s, version = %s, provider_json = %s, capabilities_json = %s,
+            skills_json = %s, default_input_modes = %s, default_output_modes = %s, agent_card_json = %s, layer = %s, updated_at = %s
         WHERE name = %s AND organization = %s
     """
 
     UPDATE_AGENT_WITH_OWNER_LAYER = """
-        UPDATE agent_card SET agent_card_json = %s, status = %s, layer = %s, updated_at = %s
+        UPDATE agent_card SET description = %s, url = %s, version = %s, provider_json = %s, capabilities_json = %s,
+            skills_json = %s, default_input_modes = %s, default_output_modes = %s, agent_card_json = %s, layer = %s, updated_at = %s
         WHERE name = %s AND organization = %s AND (owner = %s OR owner IS NULL)
     """
 
