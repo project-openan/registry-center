@@ -5,6 +5,7 @@
 """Selected profile consumption, independent auxiliary roles and provider inputs."""
 import json
 import os
+from unittest.mock import Mock
 
 import pytest
 
@@ -63,12 +64,34 @@ def test_primary_and_audit_mysql_have_separate_credentials(runtime, monkeypatch)
     assert conf["audit.mysql.password"] == "audit"
 
 
-def test_invalid_audit_config_degrades_to_local_only(runtime):
-    (runtime / "etc/conf/persistence.conf").write_text("persistence.mode=file\naudit.mysql.enabled=true\n")
+def test_invalid_audit_config_degrades_to_local_only(runtime, monkeypatch):
+    path = runtime / "etc/conf/persistence.conf"
+    path.write_text("persistence.mode=file\naudit.mysql.enabled=true\n")
     put(runtime, "audit_mysql", {"password": "invalid-literal"})
+    warning = Mock()
+    monkeypatch.setattr(app_config.logger, "warning", warning)
     conf = app_config.get_persistence_conf()
     assert conf["audit.mysql.enabled"] == "false"
     assert "audit.mysql.password" not in conf
+    warning.assert_called_once()
+    assert "Audit MySQL" in str(warning.call_args)
+    # Disabled in memory only: the file still says true.
+    assert path.read_text() == "persistence.mode=file\naudit.mysql.enabled=true\n"
+
+
+def test_file_mode_does_not_force_the_audit_sink_off(runtime, monkeypatch):
+    # persistence.mode selects only the primary profile; the audit sink keeps its own
+    # flag, and reading the configuration never rewrites persistence.conf (#102).
+    path = runtime / "etc/conf/persistence.conf"
+    path.write_text("persistence.mode=file\naudit.mysql.enabled=true\n")
+    original = path.read_bytes()
+    put(runtime, "audit_mysql", {"database": "audit_db", "password_env": "AUDIT_SECRET"})
+    monkeypatch.setenv("AUDIT_SECRET", "audit")
+    conf = app_config.get_persistence_conf()
+    assert conf["persistence.mode"] == "file"
+    assert conf["audit.mysql.enabled"] == "true"
+    assert conf["audit.mysql.password"] == "audit"
+    assert path.read_bytes() == original
 
 
 def test_file_mode_does_not_parse_inactive_connections(runtime):
