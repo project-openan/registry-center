@@ -10,7 +10,7 @@ corporate windows image and the github-hosted ubuntu runner (exit code 1, no
 traceback, no FAILED lines) once enough child processes have been spawned.
 Whole-file chunks keep every intra-file fixture in one process while keeping
 each pytest process below the instability threshold; coverage data is appended
-across chunks and gated at 85% at the end (statement coverage, per
+across chunks and gated at 95% at the end (statement coverage, per
 .coveragerc).
 
 Tests run in two passes into the same coverage data (#54, tests/TEST_DESIGN.md
@@ -122,7 +122,7 @@ def main() -> int:
         failed_shards += run_pass(markexpr)
 
     gate = subprocess.run(
-        [sys.executable, '-m', 'coverage', 'report', '--fail-under=85'],
+        [sys.executable, '-m', 'coverage', 'report', '--fail-under=95'],
         cwd=str(REPO))
     subprocess.run([sys.executable, '-m', 'coverage', 'xml'], cwd=str(REPO))
 

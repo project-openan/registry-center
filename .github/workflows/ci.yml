@@ -69,7 +69,7 @@ jobs:
       - name: Wait for database services
         run: python tests/wait_for_services.py
       # Two passes into one coverage data file: unit tests, then integration tests
-      # (#54, tests/TEST_DESIGN.md section 0); the 85% gate covers both. Tests
+      # (#54, tests/TEST_DESIGN.md section 0); the 95% gate covers both. Tests
       # marked performance run in performance.yml instead.
       - name: Run unit and integration tests in chunks with coverage gate
         run: python scripts/run_ci_shards.py
