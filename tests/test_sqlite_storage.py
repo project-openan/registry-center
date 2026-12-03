@@ -204,7 +204,7 @@ class TestSQLiteStorage:
     # ========== update ==========
 
     def test_update_agent(self, storage, sample_agent):
-        storage.create(sample_agent)
+        storage.create(sample_agent, owner="test-owner", status="registered", layer="service")
         agent_data = {
             "name": sample_agent.name,
             "provider": {
@@ -212,6 +212,7 @@ class TestSQLiteStorage:
                 "url": "https://updated.com"
             },
             "description": "Updated description",
+            "documentationUrl": "https://updated.com/guide",
             "version": "2.0.0",
             "skills": []
         }
@@ -221,6 +222,12 @@ class TestSQLiteStorage:
         record = storage.find_by_key(
             sample_agent.name, sample_agent.provider.organization)
         assert record.agent_card.version == "2.0.0"
+        assert record.owner == "test-owner" and record.status == "registered" and record.layer == "service"
+        projection = storage._execute_read_one(
+            "SELECT description, url, version FROM agent_card WHERE name = ? AND organization = ?",
+            (sample_agent.name, sample_agent.provider.organization),
+        )
+        assert tuple(projection) == ("Updated description", "https://updated.com/guide", "2.0.0")
 
     def test_update_nonexistent_returns_false(self, storage):
         result = storage.update("unknown", "unknown_org", {"name": "x"})

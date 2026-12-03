@@ -304,6 +304,7 @@ const AgentRegistry = ({ isDark, api }) => {
     const [agents, setAgents] = useState([])
     const [statusCounts, setStatusCounts] = useState({})
     const [loading, setLoading] = useState(true)
+    const [loadFailed, setLoadFailed] = useState(false)
     const [activeTab, setActiveTab] = useState('all')
     const [selectedAgent, setSelectedAgent] = useState(null)
     const [viewMode, setViewMode] = useState('structured')
@@ -320,6 +321,7 @@ const AgentRegistry = ({ isDark, api }) => {
 
     const fetchData = useCallback(async () => {
         setLoading(true)
+        setLoadFailed(false)
         try {
             // injectedApi: Portal plugin mode (PortalContext.api); standalone
             // mode omits it and uses the local service instance.
@@ -348,12 +350,13 @@ const AgentRegistry = ({ isDark, api }) => {
             })
             setAgents(enhancedData)
         } catch (_e) {
-            showToast('toast.load_failed', 'error')
+            setLoadFailed(true)
             setAgents([])
+            setStatusCounts({})
         } finally {
             setLoading(false)
         }
-    }, [showToast, api])
+    }, [api])
 
     useEffect(() => {
         fetchData()
@@ -657,7 +660,11 @@ const AgentRegistry = ({ isDark, api }) => {
                 </div>
             </div>
 
-            {view === 'heartbeat' ? (
+            {loadFailed && view === 'registry' ? (
+                <p role="alert" className="rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-600 dark:text-red-400">
+                    {t('toast.load_failed')}
+                </p>
+            ) : view === 'heartbeat' ? (
                 <div className="flex-1 min-h-0">
                     {/* Heartbeat view — only the content below the buttons changes */}
                     <HeartbeatMonitor

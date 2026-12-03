@@ -1056,6 +1056,7 @@ async def list_agents_exact(
                             {"name": name or '', "organization": organization or '', "layer": layer or ''},
                             client_ip, caller=_audit_caller(_caller_identity(request)))
 
+    registry.require_authoritative_store("discovering published cards")
     async with semaphore_guard(query_semaphore):
         if layer is None:
             query_handle = HandlerRegistry.get_handler(InterfaceType.QUERY)
@@ -1105,6 +1106,7 @@ async def list_agents_manage(
     authenticate_handle = HandlerRegistry.get_handler(InterfaceType.AUTHENTICATE)
     await authenticate_handle.handle(client_ip, request)
 
+    registry.require_authoritative_store("listing card review status")
     status_filter = None
     if review_status is not None:
         status_filter = normalize_status(review_status)
@@ -1539,6 +1541,7 @@ async def get_agent(
                             {"name": name, "organization": organization},
                             client_ip, caller=_audit_caller(_caller_identity(request)))
 
+    registry.require_authoritative_store("discovering published cards")
     async with semaphore_guard(get_semaphore):
         get_handle = HandlerRegistry.get_handler(InterfaceType.GET)
         record = await get_handle.handle(name, organization)
