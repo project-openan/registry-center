@@ -179,6 +179,18 @@ class RegistryCore:
             self.storage.close()
 
     @staticmethod
+    def _card_from_index_entry(entry: dict) -> AgentCard:
+        """An index entry as an AgentCard.
+
+        Milvus' query_by_key returns the card dictionary itself; an entity row
+        carries the card as JSON under ``agent_card``.
+        """
+        card_data = entry.get("agent_card", entry)
+        if isinstance(card_data, str):
+            return Parse(card_data, AgentCard())
+        return Parse(json.dumps(card_data), AgentCard())
+
+    @staticmethod
     def _make_key(name: str, organization: str) -> Tuple[str, str]:
         """Create a normalized key for indexing."""
         return make_agent_key(name, organization)
@@ -267,6 +279,10 @@ class RegistryCore:
                 use_vectordb=use_vectordb
             )]
         if use_vectordb:
+            # An exact query is a listing (by name, organization or both). The
+            # index cannot tell which cards exist and are approved, so vector-only
+            # mode refuses it the way it refuses find_all() (#112).
+            self._require_authoritative_store("querying agents by exact match")
             if name is not None and organization is not None:
                 query_data = {"collection_name": COLLECTION_NAME, "key": "id",
                               "value": self._make_id(name, organization)}
@@ -281,7 +297,9 @@ class RegistryCore:
                     agent_card_json = agent_dict.get("agent_card", "{}")
                     result.append(Parse(agent_card_json, AgentCard()))
                 return result
-            return self.vectordb.query_by_key(query_data)
+            # query_by_key answers with dictionaries; callers read AgentCard objects.
+            return [self._card_from_index_entry(entry)
+                    for entry in self.vectordb.query_by_key(query_data)]
         else:
             if name and organization:
                 record = self.storage.find_by_key(name, organization)
