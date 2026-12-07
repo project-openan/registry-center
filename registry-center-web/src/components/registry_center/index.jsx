@@ -913,26 +913,32 @@ const AgentRegistry = ({ isDark, api }) => {
                 document.body,
             )}
 
-            <AnimatePresence>
-                {toast && createPortal(
-                    <motion.div
-                        key={toast.id}
-                        initial={{ opacity: 0, x: 24 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        exit={{ opacity: 0, x: 24 }}
-                        className={`fixed bottom-6 right-6 z-[300] flex items-center gap-2 px-4 py-3 rounded-2xl shadow-2xl text-white text-sm font-bold animate-toast ${
-                            toast.type === 'success' ? 'bg-emerald-500' : 'bg-red-500'
-                        }`}
-                    >
-                        {toast.type === 'success' ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
-                        <span>{t(toast.messageKey)}</span>
-                        <button onClick={() => setToast(null)} className="ml-1 opacity-70 hover:opacity-100">
-                            <X size={14} />
-                        </button>
-                    </motion.div>,
-                    document.body,
-                )}
-            </AnimatePresence>
+            {/* The portal wraps AnimatePresence, not the other way round:
+                AnimatePresence only renders children that are React elements,
+                and a createPortal() result is not one, so a portal placed
+                inside it is dropped and the toast never mounts (#107). */}
+            {createPortal(
+                <AnimatePresence>
+                    {toast && (
+                        <motion.div
+                            key={toast.id}
+                            initial={{ opacity: 0, x: 24 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            exit={{ opacity: 0, x: 24 }}
+                            className={`fixed bottom-6 right-6 z-[300] flex items-center gap-2 px-4 py-3 rounded-2xl shadow-2xl text-white text-sm font-bold animate-toast ${
+                                toast.type === 'success' ? 'bg-emerald-500' : 'bg-red-500'
+                            }`}
+                        >
+                            {toast.type === 'success' ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
+                            <span>{t(toast.messageKey)}</span>
+                            <button onClick={() => setToast(null)} className="ml-1 opacity-70 hover:opacity-100">
+                                <X size={14} />
+                            </button>
+                        </motion.div>
+                    )}
+                </AnimatePresence>,
+                document.body,
+            )}
 
             {/* Review trail dialog — query one card's position in the review
                 state machine (current status + transition history) */}
