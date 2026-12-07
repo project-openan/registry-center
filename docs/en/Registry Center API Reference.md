@@ -114,7 +114,7 @@ must present a valid client certificate. See [current transport details](../tran
     | version             | Yes    | string          | 1–50 characters.                                                                                    | -   | AgentCard version.        |
     | provider            | Yes    | reference       | See [Table 4](#table-4-agentprovider-object-parameters) for details.                                | -   | Provider information.     |
     | skills              | Yes    | array_reference | Maximum: 100 skills; maximum JSON serialized length per skill: 4096 characters. See [Table 7](#table-7-agentskill-object-parameters) for details. | -   | Skill list.               |
-    | capabilities        | Yes    | reference       | See [Table 5](#table-5-agentcapabilities-object-parameters) for details.                            | -   | AgentCard capabilities.   |
+    | capabilities        | Yes    | reference       | Must be present; an empty object `{}` is accepted. See [Table 5](#table-5-agentcapabilities-object-parameters) for details. | -   | AgentCard capabilities.   |
     | supportedInterfaces | Yes    | array_reference | 1–3 interfaces. See [Table 3](#table-3-agentinterface-object-parameters) for details.              | -   | Supported protocols.      |
     | signatures          | No    | array            | List of signatures for AgentCard integrity verification.                                           | -   | Digital signatures.       |
     | defaultInputModes   | No    | array of string  | List of supported default input media types (MIME types).                                          | -   | Default input modes.      |
@@ -125,8 +125,8 @@ must present a valid client certificate. See [current transport details](../tran
     | Parameter Name   | Required | Type     | Value Range                                | Default | Description                                                       |
     |:----------------|:-----|:-------|:--------------------------------------------|:----|:-------------------------------------------------------------------|
     | url             | Yes    | string | 1–1024 characters; must be a valid Web URL.  | -   | The base URL of the interface, used for sending A2A requests.     |
-    | protocolBinding | Yes    | string | -                                           | -   | Protocol binding identifier, indicating the transport protocol used by this interface. |
-    | protocolVersion | Yes    | string | -                                           | -   | A2A protocol version number, indicating the A2A protocol version supported by this interface. |
+    | protocolBinding | Yes    | string | Must not be empty or whitespace only.       | -   | Protocol binding identifier, indicating the transport protocol used by this interface. |
+    | protocolVersion | No     | string | -                                           | -   | A2A protocol version number, indicating the A2A protocol version supported by this interface. |
 
   <a id="table-4-agentprovider-object-parameters"></a>**Table 4** AgentProvider object parameters
 

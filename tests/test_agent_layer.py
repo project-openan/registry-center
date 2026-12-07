@@ -41,6 +41,7 @@ def sample_card(name="layer-agent", organization="layer-org"):
         description="Agent used by layer tests",
         version="1.0.0",
         capabilities={"streaming": False},
+        supported_interfaces=[{"url": "https://example.test/a2a", "protocol_binding": "JSONRPC"}],
         default_input_modes=["text/plain"],
         default_output_modes=["text/plain"],
         skills=[],

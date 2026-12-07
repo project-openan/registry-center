@@ -21,6 +21,7 @@ from loguru import logger
 
 from agent_registry.internal.handlers.base_handler import BaseUDSHandler
 from agent_registry.internal.protocols.response import InternalResponse
+from agent_registry.model.validated_agentcard import incomplete_card_reason
 from agent_registry.status import (
     DISCOVERABLE_STATUS, REJECTED_STATUS, DEPRECATED_STATUS, can_transition, normalize_status,
 )
@@ -143,6 +144,24 @@ class ApprovalHandler(BaseUDSHandler):
                 error="Invalid review transition",
                 message=f"Agent '{agent_name}' is in '{current_status}' status; "
                         f"a rejected card must be resubmitted (card update) before approval"
+            ).model_dump()
+        # Same check as the REST publish endpoint (#105): a card stored before
+        # required fields were enforced must be completed before approval.
+        incomplete = incomplete_card_reason(agent)
+        if incomplete is not None:
+            asyncio.run(audit_handle.handle({
+                "operation_name": OperationName.APPROVE_AGENT,
+                "level": LogLevel.MINOR,
+                "result": OperationResult.FAILURE,
+                "object_name": OperatorObject.AGENT,
+                "details": details,
+                "client_ip": "internal",
+                "user_name": user_name
+            }))
+            return InternalResponse(
+                success=False,
+                error="Incomplete agent card",
+                message=f"Agent '{agent_name}' cannot be published until it is updated: {incomplete}"
             ).model_dump()
 
         try:

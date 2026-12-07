@@ -115,7 +115,9 @@ uvicorn.run('agent_registry.server:app', host='127.0.0.1', port=int(sys.argv[1])
                 assert client.get(path).status_code == 401
                 headers = {"Authorization": "Bearer " + TOKEN}
                 card = dict(name="ProcessAgent", provider={"organization": "ProcessOrg"},
-                            description="Isolated service", version="1.0", skills=[])
+                            description="Isolated service", version="1.0", skills=[], capabilities={},
+                            supported_interfaces=[{"url": "https://example.com/a2a",
+                                                   "protocol_binding": "JSONRPC"}])
                 response = client.post(path, headers=headers, json={"agentCards": [card]})
                 assert response.status_code == 201, response.text
                 exact = path + "/ProcessOrg/ProcessAgent"

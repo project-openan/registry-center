@@ -1028,12 +1028,13 @@ def test_card_supported_interfaces_rules():
 
 
 def test_card_supported_interfaces_empty_ok():
-    """TC-CARD-117 | 空接口列表直接通过
+    """TC-CARD-117 | 空接口列表直接通过（仅格式校验）
 
     输入: supported_interfaces = []
     预期输出: 不抛异常
     断言点: 无异常（正常路径）
-    防回归: 若循环边界被改坏（如要求至少一个），本用例失败
+    防回归: 本函数只校验已有接口的格式；"至少一个接口"由
+           incomplete_card_reason 负责（TC-CARD-122），不要在这里重复
     """
     vac.validate_supported_interfaces([])
 
@@ -1080,6 +1081,68 @@ def test_card_validate_agent_card_happy_path():
         capabilities={"streaming": True},
         default_input_modes=["text/plain"],
         default_output_modes=["text/plain"],
-        supported_interfaces=[],
+        supported_interfaces=[{"url": "https://example.com/a2a", "protocol_binding": "JSONRPC"}],
     )
     vac.validate_agent_card(card)
+
+
+def _card_from(body):
+    """Parse a request-shaped dict the way registration does, so field
+    presence (HasField) behaves as it does for a real request."""
+    from a2a.types import AgentCard
+    from google.protobuf.json_format import ParseDict
+    complete = {
+        "name": "good-agent",
+        "provider": {"organization": "good-org", "url": "https://example.com"},
+        "description": "a good agent",
+        "version": "1.0.0",
+        "capabilities": {"streaming": True},
+        "supportedInterfaces": [{"url": "https://example.com/a2a", "protocolBinding": "JSONRPC"}],
+    }
+    complete.update(body)
+    return ParseDict({k: v for k, v in complete.items() if v is not None}, AgentCard())
+
+
+def test_card_complete_card_has_no_incomplete_reason():
+    """TC-CARD-121 | 完整卡片没有缺失原因 (#105)
+
+    输入: 含 capabilities 与一个带 protocolBinding 的接口；另测 capabilities 为 {}、
+          接口不带 protocolVersion
+    预期输出: incomplete_card_reason 返回 None，validate_agent_card 不抛异常
+    断言点: 返回值为 None
+    防回归: capabilities 以字段存在性判断（{} 也算已发送）；protocolVersion 保持可选
+    """
+    for body in ({},
+                 {"capabilities": {}},
+                 {"supportedInterfaces": [{"url": "https://example.com/a2a", "protocolBinding": "GRPC",
+                                           "protocolVersion": "1.0"}]}):
+        card = _card_from(body)
+        assert vac.incomplete_card_reason(card) is None
+        vac.validate_agent_card(card)
+
+
+@pytest.mark.parametrize("body, reason", [
+    ({"capabilities": None}, "Agent capabilities are required."),
+    ({"supportedInterfaces": None}, "At least one supported interface is required."),
+    ({"supportedInterfaces": []}, "At least one supported interface is required."),
+    ({"supportedInterfaces": [{"url": "https://example.com/a2a"}]},
+     "Each supported interface requires a protocolBinding."),
+    ({"supportedInterfaces": [{"url": "https://example.com/a2a", "protocolBinding": "   "}]},
+     "Each supported interface requires a protocolBinding."),
+    ({"supportedInterfaces": [{"url": "https://example.com/a2a", "protocolBinding": "JSONRPC"},
+                              {"url": "https://example.com/grpc"}]},
+     "Each supported interface requires a protocolBinding."),
+], ids=["no-capabilities", "no-interfaces", "empty-interfaces", "no-binding",
+        "blank-binding", "second-interface-no-binding"])
+def test_card_incomplete_card_is_rejected(body, reason):
+    """TC-CARD-122 | 消费方必需字段缺失返回 422 (#105)
+
+    输入: 缺 capabilities / 无接口 / 空接口列表 / 接口缺或空白 protocolBinding
+          （含第二个接口缺失）
+    预期输出: incomplete_card_reason 返回对应原因；validate_agent_card 抛 422 且 detail 相同
+    断言点: 原因文本 + 状态码
+    防回归: 若必需字段检查被删或只看第一个接口，SDK 会因一张卡拒绝整批卡片
+    """
+    card = _card_from(body)
+    assert vac.incomplete_card_reason(card) == reason
+    _expect_422(vac.validate_agent_card, card, match=reason)

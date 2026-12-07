@@ -123,7 +123,7 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
     | version             | 是    | string          | 1~50个字符。                                                           | -   | AgentCard版本。  |
     | provider            | 是    | reference       | 详细请参见[表4](#表4-agentprovider对象的参数列表)。                                       | -   | 提供商信息。        |
     | skills              | 是    | array_reference | 最大数量：100 个技能；每个技能的 JSON 序列化后最大长度：4096 字符；详细请参见[表7](#表7-agentskill对象的参数列表)。 | -   | 技能列表。         |
-    | capabilities        | 是    | reference       | 详细请参见[表5](#表5-agentcapabilities对象的参数列表)。                                   | -   | AgentCard能力项。 |
+    | capabilities        | 是    | reference       | 必须提供，可为空对象`{}`。详细请参见[表5](#表5-agentcapabilities对象的参数列表)。            | -   | AgentCard能力项。 |
     | supportedInterfaces | 是    | array_reference | 1~3个列表，详细请参见[表3](#表3-agentinterface对象的参数列表)。                               | -   | 支持的协议。        |
     | signatures          | 否    | array            | 签名列表，用于AgentCard完整性校验。                                             | -   | 数字签名。          |
     | defaultInputModes   | 否    | array of string  | 支持的默认输入媒体类型列表（MIME 类型）。                                           | -   | 默认输入模式。         |
@@ -134,8 +134,8 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
     | 参数名称            | 是否必选 | 类型     | 值域                        | 默认值 | 描述                        |
     |:----------------|:-----|:-------|:----------------------------|:----|:----------------------------|
     | url             | 是    | string | 1~1024个字符；必须为有效的 Web URL 格式。 | -   | 接口的基础 URL 地址，用于发送 A2A 请求。    |
-    | protocolBinding | 是    | string | -                           | -   | 协议绑定标识，表示该接口使用的传输协议。         |
-    | protocolVersion | 是    | string | -                           | -   | A2A 协议版本号，表示该接口支持的 A2A 协议版本。 |
+    | protocolBinding | 是    | string | 不能为空或仅含空白字符。          | -   | 协议绑定标识，表示该接口使用的传输协议。         |
+    | protocolVersion | 否    | string | -                           | -   | A2A 协议版本号，表示该接口支持的 A2A 协议版本。 |
 
   <a id="表4-agentprovider对象的参数列表"></a>**表4** AgentProvider对象的参数列表
 
