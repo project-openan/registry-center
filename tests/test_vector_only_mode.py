@@ -141,6 +141,11 @@ class TestVectorOnlyRefusesToGuess:
         # Listings and tag entities are record-store questions too; returning an
         # empty list here is what made an unapproved registry look like an empty one.
         lambda r: r.find_all(),
+        # An exact query is a listing by name, organization or both (#112).
+        lambda r: r.find_exact(name="TestAgent"),
+        lambda r: r.find_exact(organization="TestOrg"),
+        lambda r: r.find_exact(name="TestAgent", organization="TestOrg"),
+        lambda r: r.find_exact(),
         lambda r: r.create_tag("tag-a"),
         lambda r: r.get_tag("tag-id"),
         lambda r: r.get_tag_by_name("tag-a"),
@@ -187,6 +192,39 @@ class TestVectorOnlyRefusesToGuess:
         card = vector_registry.get_by_key("TestAgent", "TestOrg")
 
         assert card is not None and card.name == "TestAgent"
+
+    @pytest.mark.parametrize("filters", [
+        {"name": "TestAgent"},
+        {"organization": "TestOrg"},
+        {"name": "TestAgent", "organization": "TestOrg"},
+        {},
+    ])
+    def test_exact_query_refuses_before_reading_the_index(
+            self, vector_registry, vector_db, filters):
+        """#112: the index used to answer with raw dicts, which callers read as
+        AgentCard objects and turned into a 500. The refusal comes first now."""
+        card = MessageToDict(make_agent(), preserving_proto_field_name=True)
+        vector_db.query_by_key.return_value = [card]
+        vector_db.get_all_entities.return_value = [{"agent_card": json.dumps(card)}]
+
+        with pytest.raises(AuthoritativeStoreUnavailable) as excinfo:
+            vector_registry.find_exact(**filters)
+
+        assert "querying agents by exact match" in str(excinfo.value)
+        vector_db.query_by_key.assert_not_called()
+        vector_db.get_all_entities.assert_not_called()
+
+    def test_exact_query_by_layer_still_answers_from_the_index(self, vector_registry, vector_db):
+        """A layer filter is a record query, which the index serves with its own
+        registration metadata; the #112 guard must not reach it."""
+        from agent_registry.persistence.base import AgentRecord
+        vector_db.find_records.return_value = [
+            AgentRecord(agent_card=make_agent(), layer="ServiceLayer")]
+
+        cards = vector_registry.find_exact(layer="ServiceLayer")
+
+        assert [card.name for card in cards] == ["TestAgent"]
+        assert vector_db.find_records.call_args.kwargs["layer"] == "ServiceLayer"
 
     def test_semantic_selection_refuses_unverified_cards(self, vector_registry, vector_db):
         """Candidate statuses would come from the index, so selection must fail."""
@@ -270,6 +308,18 @@ class TestEndpointSurfaces:
         client, handler_patch = self._client(vector_registry, cards=[make_agent()])
         with handler_patch:
             response = client.get("/rest/v1/registry-center/agent-cards")
+        self._assert_503(response)
+
+    @pytest.mark.parametrize("query", [
+        "?name=TestAgent",
+        "?organization=TestOrg",
+        "?name=TestAgent&organization=TestOrg",
+        "?layer=ServiceLayer",
+    ])
+    def test_filtered_list_returns_503(self, vector_registry, query):
+        client, handler_patch = self._client(vector_registry, cards=[make_agent()])
+        with handler_patch:
+            response = client.get(f"/rest/v1/registry-center/agent-cards{query}")
         self._assert_503(response)
 
     def test_exact_query_returns_503(self, vector_registry):
@@ -361,6 +411,62 @@ class TestEndpointSurfaces:
             changes = client.get("/rest/v1/registry-center/changes?since=0")
         assert changes.status_code == 200
         assert "changes" in changes.json()
+
+
+class TestIntegrationPort:
+    """The integration port keeps the same 503 contract for list and exact queries.
+
+    The default QUERY handler is installed, so a request reaches
+    `RegistryCore.find_exact` exactly as it does in a deployment (#112).
+    """
+
+    @pytest.fixture
+    def client(self, vector_registry, monkeypatch):
+        from limits import parse as parse_rate_limit
+        import agent_registry.integration.app as integration_module
+        import agent_registry.registry_instance as registry_instance
+        from common.custom.custom_handle import HandlerRegistry, QueryHandler
+        from common.util.authenticate_util import CallerRole
+        from tests.fakes.integration import StubAuthnHandler, make_third_party_principal
+
+        authn = StubAuthnHandler()
+        authn.principal = make_third_party_principal(CallerRole.NMS_OSS)
+        monkeypatch.setattr(registry_instance, "_registry_instance", vector_registry)
+        monkeypatch.setattr(integration_module, "_tp_prerate_item",
+                            parse_rate_limit("100000/second"))
+        monkeypatch.setitem(HandlerRegistry._instances,
+                            InterfaceType.INTEGRATION_AUTHENTICATE.value, authn)
+        monkeypatch.setitem(HandlerRegistry._instances, InterfaceType.QUERY.value, QueryHandler())
+        return TestClient(integration_module.integration_app, raise_server_exceptions=False)
+
+    @pytest.mark.parametrize("populated", [True, False], ids=["populated-index", "empty-index"])
+    @pytest.mark.parametrize("query", [
+        "",
+        "?name=TestAgent",
+        "?organization=TestOrg",
+        "?name=TestAgent&organization=TestOrg",
+        "?layer=ServiceLayer",
+    ])
+    def test_list_and_exact_queries_return_503(self, client, vector_db, query, populated):
+        """Before #112 the name and organization forms answered 500 ("'dict' object
+        has no attribute 'name'"), and a form whose index lookup came back empty
+        answered 200 with no cards, as if the registry were empty."""
+        from agent_registry.persistence.base import AgentRecord
+        records = []
+        if populated:
+            card = MessageToDict(make_agent(), preserving_proto_field_name=True)
+            vector_db.query_by_key.return_value = [card]
+            vector_db.get_all_entities.return_value = [{"agent_card": json.dumps(card)}]
+            records = [AgentRecord(agent_card=make_agent(), layer="ServiceLayer")]
+        vector_db.find_records.return_value = records
+
+        response = client.get(f"/integration/v1/agent-cards{query}",
+                              headers={"X-App-Code": "svc_app", "X-App-Secret": "x"})
+
+        assert response.status_code == 503, response.text
+        message = response.json()["errors"]["error"][0]["errorMessage"]
+        assert "use_vectordb=true" in message
+        assert "authoritative record store" in message
 
 
 class TestAdminSurface:

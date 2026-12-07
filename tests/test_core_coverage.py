@@ -411,21 +411,30 @@ def test_find_exact_vector_mode_uses_the_narrowest_key(vector):
     """TC-CORE-009 | Exact search picks id/name/organization per given filters
 
     输入: find_exact with (name+org), (name), (organization) and no filters
-    预期输出: 前三种分别用 id / name / organization 查询；无过滤时回读全部实体
-    断言点: 每次调用传给索引的 key/value + 无过滤时解析出的卡片名
-    防回归: 若总是全表扫描或用错键，精确查询会随注册量线性退化或串数据
+    预期输出: 前三种分别用 id / name / organization 查询；无过滤时回读全部实体；
+             每种都返回 AgentCard 对象（与非向量分支的返回类型一致）
+    断言点: 每次调用传给索引的 key/value + 解析出的卡片类型、名称与组织
+    防回归: 若总是全表扫描或用错键，精确查询会随注册量线性退化或串数据；
+           若直接返回索引的字典，调用方读取 agent.name 时抛错 (#112)
     """
     core, db = vector
 
-    db.query_results = [{'name': 'alpha'}]
-    assert core.find_exact('alpha', 'org-a', use_vectordb=True) == [{'name': 'alpha'}]
+    def names(cards):
+        assert all(isinstance(card, AgentCard) for card in cards)
+        return [(card.name, card.provider.organization) for card in cards]
+
+    # Milvus' query_by_key answers with the card dictionary itself.
+    db.query_results = [card_dict()]
+    assert names(core.find_exact('alpha', 'org-a', use_vectordb=True)) == [('alpha', 'org-a')]
     assert db.calls[-1] == ('query', {'collection_name': core_module.COLLECTION_NAME,
                                       'key': 'id', 'value': 'alpha::org-a'})
 
-    assert core.find_exact('alpha', None, use_vectordb=True) == [{'name': 'alpha'}]
+    assert names(core.find_exact('alpha', None, use_vectordb=True)) == [('alpha', 'org-a')]
     assert db.calls[-1][1]['key'] == 'name'
 
-    assert core.find_exact(None, 'org-a', use_vectordb=True) == [{'name': 'alpha'}]
+    # An entity row carries the card as JSON under 'agent_card'.
+    db.query_results = [{'id': 'alpha::org-a', 'agent_card': json.dumps(card_dict())}]
+    assert names(core.find_exact(None, 'org-a', use_vectordb=True)) == [('alpha', 'org-a')]
     assert db.calls[-1][1]['key'] == 'organization'
 
     db.entities = {

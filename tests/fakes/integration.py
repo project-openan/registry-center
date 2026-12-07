@@ -100,6 +100,10 @@ class FakeRegistry:
 
     # --- direct route usage ---
 
+    def require_authoritative_store(self, operation):
+        """Real: raises only when use_vectordb=true left no record store; this
+        fake is a record store, so it never does."""
+
     def count(self):
         return len(self._records)
 

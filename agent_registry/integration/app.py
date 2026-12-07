@@ -501,8 +501,11 @@ async def list_agents(
     client_ip = principal.client_ip
     logger.info(f"Integration query agents: name={name}, org={organization}, layer={layer}, "
                 f"subject={principal.identity}, client={client_ip}")
+    registry = get_registry_dependency()
+    # Same guard as the main port's list_agents_exact: without a record store an
+    # empty result would look like an empty registry instead of a 503 (#112).
+    registry.require_authoritative_store("discovering published cards")
     async with semaphore_guard(query_semaphore):
-        registry = get_registry_dependency()
         if layer is None:
             query_handle = HandlerRegistry.get_handler(InterfaceType.QUERY)
             agents = await query_handle.handle(name, organization)
