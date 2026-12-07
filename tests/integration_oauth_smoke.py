@@ -240,7 +240,8 @@ def run():
             vendor_headers = {'Authorization': 'Bearer ' + vendor}
             card = {'name': 'OAuthSmokeAgent', 'provider': {'organization': 'SmokeOrg', 'url': 'https://example.org'},
                 'description': 'OAuth smoke', 'version': '1.0.0', 'capabilities': {'streaming': False},
-                'defaultInputModes': ['text/plain'], 'defaultOutputModes': ['text/plain'], 'skills': []}
+                'defaultInputModes': ['text/plain'], 'defaultOutputModes': ['text/plain'], 'skills': [],
+                'supportedInterfaces': [{'url': 'https://example.org/a2a', 'protocolBinding': 'JSONRPC'}]}
             expect('vendor_register_sqlite', client.post(url + '/agent-cards', headers=vendor_headers,
                 json={'agentCards': [card]}), 201)
             expect('read_registered_card', client.get(url + '/agent-cards/SmokeOrg/OAuthSmokeAgent', headers=headers), 200)
