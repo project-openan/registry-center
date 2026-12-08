@@ -58,6 +58,7 @@ from contextlib import asynccontextmanager
 
 from agent_registry.core import RegistryCore, make_agent_key, DISCOVERABLE_STATUS
 from agent_registry.status import (
+    can_transition,
     is_discoverable_status,
     normalize_status,
     is_known_status,
@@ -78,7 +79,7 @@ from agent_registry.broadcast.callback_policy import validate_callback_destinati
 from agent_registry.broadcast.subscriptions import Subscription
 from agent_registry.health import get_health_service, initialize_health_service
 from agent_registry.health.state import HealthStatus
-from agent_registry.model.validated_agentcard import validate_agent_card
+from agent_registry.model.validated_agentcard import incomplete_card_reason, validate_agent_card
 from agent_registry.model.agent_layer import (
     UNKNOWN_LAYER,
     LAYER_UNSET,
@@ -1212,6 +1213,20 @@ async def deprecate_agent(
         action='deprecate_review', registry=registry)
 
 
+def _require_publishable(registry: RegistryCore, name: str, organization: str) -> None:
+    """422 when a card about to become discoverable lacks fields consumers need.
+
+    Registration and update reject such cards (#105), but a card stored before
+    that check, for example one still pending review, has to be completed with
+    PUT before it can be published.
+    """
+    card = registry.find_by_key(name, organization)
+    reason = incomplete_card_reason(card) if card is not None else None
+    if reason is not None:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            detail=f"The agent card cannot be published until it is updated: {reason}")
+
+
 async def _apply_review_transition(
         request: Request,
         name: str,
@@ -1248,6 +1263,10 @@ async def _apply_review_transition(
         if status_before is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
                                 detail=f"Agent not found: {organization}/{name}")
+        if (target_status == DISCOVERABLE_STATUS
+                and normalize_status(status_before) != DISCOVERABLE_STATUS
+                and can_transition(status_before, target_status)):
+            _require_publishable(registry, name, organization)
         try:
             ok = registry.update_status(name, organization, target_status,
                                         reason=remark, operator=client_ip)

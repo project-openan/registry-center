@@ -79,7 +79,8 @@ def run():
                         expect(response, 200)
                         card = {'name': 'ProfileProbe', 'provider': {'organization': 'ProbeOrg', 'url': 'https://example.org'},
                             'description': 'profile smoke', 'version': '1.0.0', 'capabilities': {'streaming': False},
-                            'defaultInputModes': ['text/plain'], 'defaultOutputModes': ['text/plain'], 'skills': []}
+                            'defaultInputModes': ['text/plain'], 'defaultOutputModes': ['text/plain'], 'skills': [],
+                            'supportedInterfaces': [{'url': 'https://example.org/a2a', 'protocolBinding': 'JSONRPC'}]}
                         endpoint = url + '/agent-cards/ProbeOrg/ProfileProbe'
                         expect(client.post(url + '/agent-cards', json={'agentCards': [card]}), 201)
                         response = expect(client.get(endpoint), 200)

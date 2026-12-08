@@ -29,7 +29,11 @@
   "agentCards": [
     {
       "name": "ExampleAgent",
-      "provider": { "organization": "example-org" }
+      "provider": { "organization": "example-org" },
+      "capabilities": {},
+      "supportedInterfaces": [
+        { "url": "https://agent.example.com/a2a", "protocolBinding": "JSONRPC" }
+      ]
     }
   ]
 }
@@ -43,7 +47,11 @@
     {
       "agentCard": {
         "name": "ExampleAgent",
-        "provider": { "organization": "example-org" }
+        "provider": { "organization": "example-org" },
+        "capabilities": {},
+        "supportedInterfaces": [
+          { "url": "https://agent.example.com/a2a", "protocolBinding": "JSONRPC" }
+        ]
       },
       "layer": "vendor_domain_layer"
     }

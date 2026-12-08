@@ -433,7 +433,9 @@ class TestApprovalHandler:
     @pytest.fixture
     def registry(self):
         registry = Mock()
-        registry.find_by_key.return_value = Mock(name="agent")
+        registry.find_by_key.return_value = AgentCard(
+            name="a1", provider={"organization": "org1"}, capabilities={},
+            supported_interfaces=[{"url": "https://example.com/a2a", "protocol_binding": "JSONRPC"}])
         registry.get_status.return_value = "registered"
         registry.update_status.return_value = True
         return registry
@@ -497,6 +499,22 @@ class TestApprovalHandler:
         assert result["success"] is False
         assert result["error"] == "Invalid review transition"
         assert "resubmitted" in result["message"]
+        registry.update_status.assert_not_called()
+        assert audit_recorder.entries[0]["result"] == OperationResult.FAILURE
+
+    def test_incomplete_card_cannot_be_approved(self, handler, registry, audit_recorder):
+        """#105: same check as the REST publish endpoint, so a card stored before
+        required fields were enforced cannot be published from the CLI either."""
+        registry.find_by_key.return_value = AgentCard(name="a1", provider={"organization": "org1"},
+                                                      capabilities={})
+
+        result = handler.handle({"agent_name": "a1", "organization": "org1"},
+                                registry, {"agent_approval_enabled": "true"})
+
+        assert result["success"] is False
+        assert result["error"] == "Incomplete agent card"
+        assert result["message"] == ("Agent 'a1' cannot be published until it is updated: "
+                                     "At least one supported interface is required.")
         registry.update_status.assert_not_called()
         assert audit_recorder.entries[0]["result"] == OperationResult.FAILURE
 

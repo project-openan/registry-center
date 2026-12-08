@@ -38,7 +38,8 @@ BASE_PATH = '/rest/v1/registry-center'
 CARD = dict(name='SmokeAgent', provider={'organization': 'SmokeOrg', 'url': 'https://example.org'},
             description='Container smoke test', version='1.0.0', capabilities={'streaming': False},
             defaultInputModes=['text/plain'], defaultOutputModes=['text/plain'],
-            skills=[{'id': 'smoke', 'name': 'Smoke', 'description': 'Test', 'tags': []}])
+            skills=[{'id': 'smoke', 'name': 'Smoke', 'description': 'Test', 'tags': []}],
+            supportedInterfaces=[{'url': 'https://example.org/a2a', 'protocolBinding': 'JSONRPC'}])
 
 
 def command(*args, check=True):

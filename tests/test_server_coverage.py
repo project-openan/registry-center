@@ -85,13 +85,17 @@ def card_body(name='alpha', org='org-a', description='alpha agent'):
         'default_input_modes': ['text/plain'],
         'default_output_modes': ['text/plain'],
         'skills': [],
+        'supported_interfaces': [{'url': 'https://example.com/a2a', 'protocol_binding': 'JSONRPC'}],
     }
 
 
 def make_card(name='alpha', org='org-a', description='alpha agent'):
     """The proto form of the same card, for direct core calls."""
     card = AgentCard(name=name, description=description, version='1.0.0',
-                     provider={'organization': org, 'url': 'https://example.com/a'})
+                     provider={'organization': org, 'url': 'https://example.com/a'},
+                     capabilities={'streaming': False},
+                     supported_interfaces=[{'url': 'https://example.com/a2a',
+                                            'protocol_binding': 'JSONRPC'}])
     card.default_input_modes.extend(['text/plain'])
     card.default_output_modes.extend(['text/plain'])
     return card
@@ -2172,3 +2176,117 @@ async def test_shutdown_services_stops_sweeper_and_closes_validator(monkeypatch)
     assert broadcast_stub.stopped is True
     assert server_module._health_sweeper is None
     assert server_module._signature_validator is None
+
+
+# ==========================================================================
+# Fields consumers need to dispatch (#105)
+# ==========================================================================
+
+_INCOMPLETE_BODIES = {
+    'no-capabilities': ('capabilities', None, 'Agent capabilities are required.'),
+    'no-interfaces': ('supported_interfaces', [], 'At least one supported interface is required.'),
+    'no-binding': ('supported_interfaces', [{'url': 'https://example.com/a2a'}],
+                   'Each supported interface requires a protocolBinding.'),
+}
+
+
+def incomplete_body(case, **kwargs):
+    """card_body() with one consumer-required field removed or emptied."""
+    field, value, _ = _INCOMPLETE_BODIES[case]
+    body = card_body(**kwargs)
+    if value is None:
+        del body[field]
+    else:
+        body[field] = value
+    return body
+
+
+def incomplete_card(name='alpha', org='org-a'):
+    """A card as it could be stored before #105: no capabilities, no interfaces."""
+    return AgentCard(name=name, description='alpha agent', version='1.0.0',
+                     provider={'organization': org, 'url': 'https://example.com/a'})
+
+
+@pytest.mark.parametrize('case', list(_INCOMPLETE_BODIES))
+def test_register_incomplete_card_is_422_and_not_stored(client, registry, case):
+    """TC-API-078 | Registration rejects a card consumers cannot dispatch to
+
+    输入: POST 一张缺 capabilities / 无 supportedInterfaces / 接口缺 protocolBinding 的卡片
+    预期输出: 422；errorMessage = "Card 1/1 (alpha): <原因>"
+    断言点: 状态码 + 消息原文 + 存储无记录
+    防回归: 若必需字段不校验，未开启审批时这张卡会直接发布并让 SDK 拒绝整批卡片
+    """
+    response = client.post(BASE, json={'agentCards': [incomplete_body(case)]})
+
+    assert response.status_code == 422
+    assert response.json()['errors']['error'][0]['errorMessage'] == \
+        f'Card 1/1 (alpha): {_INCOMPLETE_BODIES[case][2]}'
+    assert registry.get_status('alpha', 'org-a') is None
+
+
+@pytest.mark.parametrize('case', list(_INCOMPLETE_BODIES))
+def test_update_to_incomplete_card_is_422_and_keeps_old_card(client, registry, case):
+    """TC-API-079 | An update cannot remove a field consumers need
+
+    输入: 先注册完整卡片，再 PUT 缺字段的版本
+    预期输出: 422；errorMessage = "Card 1/1 (alpha): <原因>"
+    断言点: 状态码 + 消息原文 + 读回的卡片仍带原接口与 capabilities
+    防回归: 若 update 不校验，已发布的完整卡片可被改成 SDK 拒收的卡片
+    """
+    assert client.post(BASE, json={'agentCards': [card_body()]}).status_code == 201
+
+    response = client.put(f'{BASE}/org-a/alpha', json={'agentCards': [incomplete_body(case)]})
+
+    assert response.status_code == 422
+    assert response.json()['errors']['error'][0]['errorMessage'] == \
+        f'Card 1/1 (alpha): {_INCOMPLETE_BODIES[case][2]}'
+    stored = registry.get_by_key('alpha', 'org-a')
+    assert stored.HasField('capabilities')
+    assert [i.protocol_binding for i in stored.supported_interfaces] == ['JSONRPC']
+
+
+def test_publish_incomplete_pending_card_is_422_until_updated(client, registry, monkeypatch):
+    """TC-API-080 | A card pending since before #105 cannot be published incomplete
+
+    输入: 存储中已有一张待审核的不完整卡片（绕过校验写入）；POST publish；
+          随后 PUT 补全卡片，再 POST publish
+    预期输出: 第一次 422 且仍为 registered、无操作日志；补全后 200 且变为 published
+    断言点: 状态码 + 消息原文 + 评审状态 + 操作日志条数
+    防回归: 若发布不复用必需字段检查，升级前待审核的卡片可在审批时被发布
+    """
+    monkeypatch.setitem(server_module.config, 'agent_approval_enabled', 'true')
+    registry.register_with_status(incomplete_card(), initial_status='registered')
+
+    refused = client.post(f'{BASE}/org-a/alpha/publish', json={'remark': 'looks fine'})
+
+    assert refused.status_code == 422
+    assert refused.json()['errors']['error'][0]['errorMessage'] == (
+        'The agent card cannot be published until it is updated: '
+        'Agent capabilities are required.')
+    assert registry.get_status('alpha', 'org-a') == 'registered'
+    assert server_module._read_operation_logs() == []
+
+    assert client.put(f'{BASE}/org-a/alpha', json={'agentCards': [card_body()]}).status_code == 200
+    published = client.post(f'{BASE}/org-a/alpha/publish', json={'remark': 'looks fine'})
+
+    assert published.status_code == 200
+    assert registry.get_status('alpha', 'org-a') == 'published'
+
+
+def test_publish_check_leaves_other_transitions_alone(client, registry):
+    """TC-API-081 | The completeness check only guards transitions into published
+
+    输入: 不完整卡片分别处于 deprecated（发布非法）与 published（重复发布）；
+          以及对不完整的待审核卡片执行 reject
+    预期输出: deprecated -> 409（非法转换优先）；重复发布 -> 200（幂等不变）；reject -> 200
+    断言点: 三个状态码
+    防回归: 若检查放在转换合法性之前或作用于所有转换，会改变既有的 409/幂等/驳回语义
+    """
+    registry.register_with_status(incomplete_card('gone'), initial_status='registered')
+    registry.update_status('gone', 'org-a', 'deprecated', reason='retired', operator='t')
+    registry.register_with_status(incomplete_card('live'), initial_status='published')
+    registry.register_with_status(incomplete_card('pending'), initial_status='registered')
+
+    assert client.post(f'{BASE}/org-a/gone/publish', json={'remark': 'x'}).status_code == 409
+    assert client.post(f'{BASE}/org-a/live/publish', json={'remark': 'x'}).status_code == 200
+    assert client.post(f'{BASE}/org-a/pending/reject', json={'remark': 'x'}).status_code == 200

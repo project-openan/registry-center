@@ -54,7 +54,8 @@ VALID_AGENT_CARD = {
     "skills": [{
         "id": "s1", "name": "TestSkill", "description": "Test",
         "tags": [], "input_modes": ["text/plain"], "output_modes": ["text/plain"]
-    }]
+    }],
+    "supported_interfaces": [{"url": "https://test.org/a2a", "protocol_binding": "JSONRPC"}],
 }
 
 

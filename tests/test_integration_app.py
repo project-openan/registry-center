@@ -55,7 +55,9 @@ AGENT_CARD = {
     "provider": {"organization": "tp_org", "url": "https://example.com"},
     "description": "integration test agent",
     "version": "1.0.0",
+    "capabilities": {},
     "skills": [],
+    "supported_interfaces": [{"url": "https://example.com/a2a", "protocol_binding": "JSONRPC"}],
 }
 
 
@@ -280,6 +282,45 @@ class TestVisibilityRuleIsSharedWithTheMainPort:
 
         assert listed.json()["agentCards"] == []
         assert exact.json()["agentCards"] == []
+
+
+class TestRequiredConsumerFields:
+    """#105: the integration port shares the main port's card validation, so a
+    card consumers cannot dispatch to is refused on register and update."""
+
+    INCOMPLETE = {
+        "no-capabilities": ({k: v for k, v in AGENT_CARD.items() if k != "capabilities"},
+                            "Agent capabilities are required."),
+        "no-interfaces": ({**AGENT_CARD, "supported_interfaces": []},
+                          "At least one supported interface is required."),
+        "no-binding": ({**AGENT_CARD, "supported_interfaces": [{"url": "https://example.com/a2a"}]},
+                       "Each supported interface requires a protocolBinding."),
+    }
+
+    @pytest.mark.parametrize("case", list(INCOMPLETE))
+    def test_register_incomplete_card_is_422(self, client, case):
+        c, stub, reg = client
+        stub.principal = _principal(CallerRole.NMS_OSS)
+        body, reason = self.INCOMPLETE[case]
+        response = c.post("/integration/v1/agent-cards", json={"agentCards": [body]},
+                          headers=_auth_headers())
+        assert response.status_code == 422
+        assert reason in response.text
+        assert reg._records == {}
+
+    @pytest.mark.parametrize("case", list(INCOMPLETE))
+    def test_update_to_incomplete_card_is_422(self, client, case):
+        c, stub, reg = client
+        stub.principal = _principal(CallerRole.NMS_OSS)
+        assert c.post("/integration/v1/agent-cards", json={"agentCards": [AGENT_CARD]},
+                      headers=_auth_headers()).status_code == 201
+        before = reg._records[("tp_agent", "tp_org")].agent_card
+        body, reason = self.INCOMPLETE[case]
+        response = c.put("/integration/v1/agent-cards/tp_org/tp_agent",
+                         json={"agentCards": [body]}, headers=_auth_headers())
+        assert response.status_code == 422
+        assert reason in response.text
+        assert reg._records[("tp_agent", "tp_org")].agent_card == before
 
 
 class TestRegistrationOwnership:

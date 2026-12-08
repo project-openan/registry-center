@@ -95,7 +95,9 @@ AGENT_CARD = {
     "provider": {"organization": "rv_org", "url": "https://example.com"},
     "description": "review-fix test agent",
     "version": "1.0.0",
+    "capabilities": {},
     "skills": [],
+    "supported_interfaces": [{"url": "https://example.com/a2a", "protocol_binding": "JSONRPC"}],
 }
 
 CRED_COLLISION_CONF = """

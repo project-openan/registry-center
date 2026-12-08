@@ -16,6 +16,7 @@
 #    under the License.
 
 import re
+from typing import Optional
 
 from a2a.types import AgentCard, AgentProvider, AgentSkill, AgentCapabilities, AgentInterface
 from fastapi import HTTPException, status
@@ -213,6 +214,31 @@ def validate_provider(provider: AgentProvider):
                 detail='Provider URL must be a valid web URL.') from e
 
 
+def incomplete_card_reason(agent: AgentCard) -> Optional[str]:
+    """Why consumers cannot dispatch to this card, or None when it is complete.
+
+    Consumers such as the workflow-engine SDK reject a card without
+    capabilities or supported interfaces, and skip an interface without a
+    protocol binding (#105). protocolVersion stays optional. Each interface's
+    url is already checked by validate_supported_interfaces.
+    """
+    # A parsed protobuf message always has a capabilities object; HasField
+    # tells whether the request actually sent one.
+    if not agent.HasField("capabilities"):
+        return 'Agent capabilities are required.'
+    if not agent.supported_interfaces:
+        return 'At least one supported interface is required.'
+    if any(not interface.protocol_binding.strip() for interface in agent.supported_interfaces):
+        return 'Each supported interface requires a protocolBinding.'
+    return None
+
+
+def validate_required_fields(agent: AgentCard):
+    reason = incomplete_card_reason(agent)
+    if reason is not None:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=reason)
+
+
 def validate_agent_card(agent: AgentCard):
     """Validate AgentCard data (excluding status field)"""
     validate_name(agent.name)
@@ -224,6 +250,7 @@ def validate_agent_card(agent: AgentCard):
     validate_capabilities(agent.capabilities)
     validate_provider(agent.provider)
     validate_supported_interfaces(agent.supported_interfaces)
+    validate_required_fields(agent)
 
 
 def validate_status(value: str):

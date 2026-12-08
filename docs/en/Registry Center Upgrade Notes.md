@@ -202,6 +202,20 @@ process heartbeat on behalf of many Agents should keep isolation disabled, or gi
 the monitor each owner's credential. With isolation off (the default) the endpoint
 behaves exactly as before.
 
+## Required AgentCard fields
+
+Registration and update now return **HTTP 422** for an AgentCard that consumers
+cannot dispatch to: a card without a `capabilities` object (an empty object `{}`
+is accepted), with no `supportedInterfaces`, or with an interface whose
+`protocolBinding` is empty. `protocolVersion` stays optional. The API reference
+already listed these fields as required, but they were not enforced; clients that
+register cards without them must add them before upgrading.
+
+Publishing applies the same check. A card stored before this upgrade, for example
+one still pending review, is refused by the publish endpoint (422) and by the CLI
+`agent approval` command until it is completed with a full update (PUT). Stored
+cards are not modified by the upgrade.
+
 ## Containers and frontend
 
 The image now defaults to HTTPS, mTLS and ownership isolation; mount certificates
