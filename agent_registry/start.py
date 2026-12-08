@@ -32,7 +32,7 @@ from agent_registry.cipher_converter import CipherConverter
 from agent_registry.internal.registry_center_internal_service import RegistryCenterInternalService
 from agent_registry.internal.tcp_internal_service import TCPInternalService
 from agent_registry.persistence.precheck import verify_storage_ready
-from agent_registry.server import app
+from agent_registry.server import add_startup_hook, app
 from agent_registry.integration.listener import start_integration_access, stop_integration_access
 from agent_registry.identity import (
     describe_identity_configuration,
@@ -76,11 +76,10 @@ async def record_startup_log():
     })
 
 
-try:
-    app.add_event_handler("startup", record_startup_log)
-    app.add_event_handler("startup", start_watching)
-except AttributeError:
-    pass
+# After the server's own startup hooks; a failure to register is an error, not
+# a silently skipped hook (#97).
+add_startup_hook(record_startup_log)
+add_startup_hook(start_watching)
 
 
 def customized_create_ssl_context(
