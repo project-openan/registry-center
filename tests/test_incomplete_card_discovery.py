@@ -28,6 +28,7 @@ from agent_registry.broadcast.event_bus import EventBus
 from agent_registry.broadcast.outbox import SqlOutbox
 from agent_registry.core import RegistryCore
 from agent_registry.integration import app as integration
+from agent_registry.model import validated_agentcard
 
 pytestmark = pytest.mark.unit
 
@@ -62,7 +63,7 @@ def core(tmp_path, monkeypatch):
     monkeypatch.setattr(integration, 'get_registry_dependency', lambda: core)
     monkeypatch.setattr(integration, 'audit_integration', AsyncMock())
     monkeypatch.setattr(server, 'OWNER_ISOLATION_ENABLED', False)
-    monkeypatch.setattr(server, '_incomplete_cards_reported', set())
+    monkeypatch.setattr(validated_agentcard, '_hidden_incomplete_reported', set())
     monkeypatch.setitem(server.config, 'agent_approval_enabled', 'false')
     server.app.dependency_overrides[server.get_registry] = lambda: core
     # The selection model names every candidate; the filter must still drop
@@ -179,6 +180,18 @@ def test_hidden_card_is_logged_once_across_reads(core, main, side, warnings):
     assert len(reports) == 1
     assert 'name=Legacy, org=Org-A' in reports[0]
     assert 'Agent capabilities are required.' in reports[0]
+
+
+@pytest.mark.parametrize('route', ['main semantic', 'integration semantic',
+                                   'main layer semantic', 'integration layer semantic'])
+def test_semantic_only_caller_still_gets_the_warning(core, main, side, warnings, route):
+    """The candidate filter drops the card before any route-level check runs, so
+    it must report the card itself; otherwise a caller that only uses semantic
+    discovery would never see why a card is missing."""
+    (LIST_ROUTES | LAYER_ROUTES)[route](main, side)
+    reports = [line for line in warnings if WARNING_TEXT in line]
+    assert len(reports) == 1
+    assert 'name=Legacy, org=Org-A' in reports[0]
 
 
 def test_pending_incomplete_card_is_not_reported(core, main, warnings):

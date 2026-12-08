@@ -51,7 +51,6 @@ from agent_registry.server import (
     get_registry_signer,
     get_signature_validator,
     _is_discoverable,
-    _is_hidden_incomplete,
     _is_hidden_unhealthy,
     _process_register_cards,
     _process_update_cards,
@@ -73,6 +72,7 @@ from agent_registry.server import (
 from agent_registry.signature.agent_card_signature_validator import AgentCardSignatureValidator
 from agent_registry.agent_registry.agent_card_signer import AgentCardSigner
 from agent_registry.model.agent_layer import normalize_layer
+from agent_registry.model.validated_agentcard import is_hidden_as_incomplete
 from agent_registry.persistence.milvus_layer_migration import LayerMigrationRequiredError
 import agent_registry.integration.authn  # noqa: F401 - registers the built-in authn handler
 from agent_registry.request_validation import card_batch, semantic_query as validate_semantic_query
@@ -677,7 +677,7 @@ async def get_agent_registration(
     record = registry.get_by_key_with_owner(name, organization)
     if (record is None or getattr(record, "status", "published") != "published"
             or _is_hidden_unhealthy(name, organization)
-            or _is_hidden_incomplete(record.agent_card)):
+            or is_hidden_as_incomplete(record.agent_card)):
         await audit_integration(OperationName.QUERY_AGENT, principal, True,
                                 {"name": name, "organization": organization, "found": False})
         raise CustomHTTPException(status.HTTP_404_NOT_FOUND, "Agent not found")

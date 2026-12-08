@@ -26,7 +26,6 @@ and pluggable file or SQL persistence.
 
 import asyncio
 import json
-import threading
 import time
 from datetime import datetime, timezone
 from functools import partial
@@ -80,7 +79,11 @@ from agent_registry.broadcast.callback_policy import validate_callback_destinati
 from agent_registry.broadcast.subscriptions import Subscription
 from agent_registry.health import get_health_service, initialize_health_service
 from agent_registry.health.state import HealthStatus
-from agent_registry.model.validated_agentcard import incomplete_card_reason, validate_agent_card
+from agent_registry.model.validated_agentcard import (
+    incomplete_card_reason,
+    is_hidden_as_incomplete,
+    validate_agent_card,
+)
 from agent_registry.model.agent_layer import (
     UNKNOWN_LAYER,
     LAYER_UNSET,
@@ -734,38 +737,10 @@ def _published_healthy_records(records: list) -> list:
         card = record.agent_card
         if _is_hidden_unhealthy(card.name, card.provider.organization):
             continue
-        if _is_hidden_incomplete(card):
+        if is_hidden_as_incomplete(card):
             continue
         result.append(record)
     return result
-
-
-# (organization, name) of incomplete cards already reported, so a frequent
-# poller does not repeat the warning on every read (#105).
-_incomplete_cards_reported: set = set()
-_incomplete_cards_reported_lock = threading.Lock()
-
-
-def _is_hidden_incomplete(card: AgentCard) -> bool:
-    """True for a card consumers cannot dispatch to, which discovery hides.
-
-    Registration, update and publish refuse such cards (#105), but cards stored
-    before that check may still be published. Discovery hides them, as it hides
-    pending cards; the management list keeps them so an operator can repair one
-    with PUT or remove it with DELETE. Each card is logged once per process.
-    """
-    reason = incomplete_card_reason(card)
-    if reason is None:
-        return False
-    key = (card.provider.organization, card.name)
-    with _incomplete_cards_reported_lock:
-        first_report = key not in _incomplete_cards_reported
-        _incomplete_cards_reported.add(key)
-    if first_report:
-        logger.warning(f"Hiding incomplete agent card from discovery: name={card.name}, "
-                       f"org={card.provider.organization}: {reason} "
-                       f"Update it with PUT or remove it with DELETE.")
-    return True
 
 
 def _is_hidden_unhealthy(name: str, organization: str) -> bool:
@@ -807,7 +782,7 @@ def _is_discoverable(name: str, organization: str, registry: RegistryCore,
         return False
     if card is None:
         card = registry.find_by_key(name, organization)
-    if card is not None and _is_hidden_incomplete(card):
+    if card is not None and is_hidden_as_incomplete(card):
         return False
     return not _is_hidden_unhealthy(name, organization)
 
@@ -1644,7 +1619,7 @@ async def get_agent_registration(
         record = registry.get_by_key_with_owner(name, organization)
         if (record is None or getattr(record, "status", "published") != "published"
                 or _is_hidden_unhealthy(name, organization)
-                or _is_hidden_incomplete(record.agent_card)):
+                or is_hidden_as_incomplete(record.agent_card)):
             raise CustomHTTPException(status.HTTP_404_NOT_FOUND, "Agent not found")
         return _registration_record_to_dict(record)
 

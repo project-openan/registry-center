@@ -34,7 +34,7 @@ from agent_registry import status as status_policy
 from agent_registry.errors import SemanticSearchUnavailable, authoritative_store_unavailable
 from agent_registry.model.tag import Tag
 from agent_registry.model.agent_layer import UNKNOWN_LAYER, LAYER_UNSET, default_layer, normalize_layer
-from agent_registry.model.validated_agentcard import incomplete_card_reason
+from agent_registry.model.validated_agentcard import is_hidden_as_incomplete
 from agent_registry.config import PERSISTENCE_FILE, PERSISTENCE_METADATA_FILE, USE_VECTORDB, COLLECTION_NAME, \
     PERSISTENCE_CONF, PERSISTENCE_MODE
 from agent_registry.persistence import StorageRegistry, StorageBackend
@@ -626,7 +626,9 @@ class RegistryCore:
             )] if self.storage else []
             # Discovery hides cards consumers cannot dispatch to (#105); leaving
             # them out here keeps them from taking one of the top_n selections.
-            agents = [agent for agent in agents if incomplete_card_reason(agent) is None]
+            # The shared helper also reports them, so a semantic-only caller
+            # sees the same warning as list and exact queries.
+            agents = [agent for agent in agents if not is_hidden_as_incomplete(agent)]
             if not agents:
                 return []
             agents_info = self._build_agents_info(agents)
@@ -666,7 +668,7 @@ class RegistryCore:
             layer=layer, status=status, use_vectordb=use_vectordb
         )
         # Same candidate rule as retrieve_by_task (#105).
-        records = [record for record in records if incomplete_card_reason(record.agent_card) is None]
+        records = [record for record in records if not is_hidden_as_incomplete(record.agent_card)]
         if not records:
             return []
         agents_info = self._build_agents_info([record.agent_card for record in records])
