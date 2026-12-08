@@ -224,6 +224,19 @@ so an operator can complete it with PUT, which makes it discoverable again, or
 remove it with DELETE. The registry logs one warning per hidden card and process,
 naming the card and the missing field.
 
+## Runtime dependency versions
+
+The minimum versions of four runtime dependencies were raised to clear known
+security advisories: `cryptography>=50.0.0,<52`, `starlette>=1.3.1,<2`,
+`PyJWT>=2.15.0,<3` and `requests>=2.33.0,<3`. Reinstall from `requirements.txt`,
+or rebuild the image, when upgrading; an environment that keeps the old versions
+stays exposed to those advisories.
+
+Starlette 1.x no longer provides `add_event_handler` or `on_event`. The service's
+startup and shutdown hooks now run from a lifespan handler, in the same order as
+before. Code that registered its own startup hooks on the application with those
+methods must call `agent_registry.server.add_startup_hook()` instead.
+
 ## Containers and frontend
 
 The image now defaults to HTTPS, mTLS and ownership isolation; mount certificates

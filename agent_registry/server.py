@@ -25,6 +25,7 @@ and pluggable file or SQL persistence.
 """
 
 import asyncio
+import inspect
 import json
 import time
 from datetime import datetime, timezone
@@ -289,13 +290,37 @@ class RateLimiter:
 
 
 # ---------- FastAPI Application ----------
+async def _run_hook(hook) -> None:
+    result = hook()
+    if inspect.isawaitable(result):
+        await result
+
+
+@asynccontextmanager
+async def _service_lifespan(_app: FastAPI):
+    """Run the startup hooks in order, then the shutdown hooks in order.
+
+    Starlette 1.x removed add_event_handler and on_event (#97), so the hooks
+    are listed in _STARTUP_HOOKS and _SHUTDOWN_HOOKS below; start.py appends
+    its own startup hooks with add_startup_hook(). The behaviour of the former
+    event handlers is kept: a failing startup hook stops the hooks after it and
+    skips shutdown, and a failing shutdown hook stops the hooks after it.
+    """
+    for hook in list(_STARTUP_HOOKS):
+        await _run_hook(hook)
+    yield
+    for hook in list(_SHUTDOWN_HOOKS):
+        await _run_hook(hook)
+
+
 app = FastAPI(
     title="Agent Registry Service",
     description="RESTful API for managing AI Agent cards with persistence and semantic search.",
     version="2.0.0",
     docs_url=None,
     redoc_url=None,
-    openapi_url=None
+    openapi_url=None,
+    lifespan=_service_lifespan,
 )
 
 def _get_int_config(config: dict, key: str, default: int) -> int:
@@ -2072,10 +2097,21 @@ def _initialize_registry_guarded():
         raise
 
 
-app.add_event_handler("startup", _initialize_registry_guarded)
-app.add_event_handler("startup", startup_services)
-app.add_event_handler("shutdown", close_registry)
-app.add_event_handler("shutdown", shutdown_services)
+async def shutdown_neo4j():
+    close_neo4j_driver()
+
+
+# Lifespan hooks, in the order the former event handlers ran (#97). Startup:
+# storage first, then the health, broadcast and token services; start.py then
+# appends the startup audit record and the graph watcher. Shutdown keeps the
+# order it had.
+_STARTUP_HOOKS = [_initialize_registry_guarded, startup_services]
+_SHUTDOWN_HOOKS = [close_registry, shutdown_services, shutdown_neo4j]
+
+
+def add_startup_hook(hook) -> None:
+    """Run *hook* at startup, after the hooks already registered."""
+    _STARTUP_HOOKS.append(hook)
 
 
 @app.get('/health')
@@ -2095,11 +2131,6 @@ async def health_probe():
 
 # Include knowledge graph router
 app.include_router(knowledge_graph_router)
-
-# Add shutdown handler for Neo4j driver
-@app.on_event("shutdown")
-async def shutdown_neo4j():
-    close_neo4j_driver()
 
 
 # ---------- JWK Endpoint ----------
