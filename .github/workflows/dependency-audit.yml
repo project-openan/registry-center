@@ -1,0 +1,55 @@
+# Copyright (c) 2026 Huawei Technologies Co., Ltd.
+# All Rights Reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# Known advisories in the installed Python dependencies (#97). Blocking: the job
+# fails on any advisory rated high or critical, or one that has no rating at all
+# (scripts/dependency_audit.py explains the rating). It also runs daily against
+# main, so a new advisory is noticed without waiting for a pull request.
+name: Dependency audit
+
+on:
+  push:
+    branches: [main, master, develop]
+  pull_request:
+    branches: [main, master]
+  schedule:
+    - cron: '43 3 * * *'  # daily, 03:43 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pip-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # The environment backend-tests runs on. pip is upgraded first: it is part
+      # of the environment, but it is not one of the service's dependencies.
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-dev.txt
+      # In a virtual environment of its own, so pip-audit's dependencies are not
+      # audited as the service's.
+      - name: Install pip-audit
+        run: |
+          python -m venv "$RUNNER_TEMP/pip-audit"
+          "$RUNNER_TEMP/pip-audit/bin/python" -m pip install --upgrade pip "pip-audit>=2.10,<3"
+      - name: Audit installed dependencies
+        run: |
+          # Accepted advisories. Add one "--ignore ID" line per advisory, with a
+          # comment giving the reason and the date it was accepted, for example:
+          #   --ignore GHSA-xxxx-xxxx-xxxx  # <why it does not apply>; accepted YYYY-MM-DD
+          # The audit warns about entries that no longer match a finding.
+          ignore=(
+          )
+          "$RUNNER_TEMP/pip-audit/bin/python" scripts/dependency_audit.py \
+            --python "$(command -v python)" "${ignore[@]}"
