@@ -232,6 +232,10 @@ security advisories: `cryptography>=50.0.0,<52`, `starlette>=1.3.1,<2`,
 or rebuild the image, when upgrading; an environment that keeps the old versions
 stays exposed to those advisories.
 
+The FastAPI minimum was raised to `fastapi>=0.163.2` as well: earlier FastAPI
+releases do not accept Starlette 1.x, so an environment that pins an older
+FastAPI cannot install the new Starlette and must upgrade FastAPI with it.
+
 Starlette 1.x no longer provides `add_event_handler` or `on_event`. The service's
 startup and shutdown hooks now run from a lifespan handler, in the same order as
 before. Code that registered its own startup hooks on the application with those
