@@ -33,7 +33,8 @@ def registry(tmp_path, monkeypatch):
 
 def card(name='agent'):
     return AgentCard(name=name, description='test', version='1',
-                     provider={'organization': 'org', 'url': 'https://example.com'})
+                     provider={'organization': 'org', 'url': 'https://example.com'},
+                     capabilities={}, supported_interfaces=[{'url': 'https://example.test/a2a', 'protocol_binding': 'JSONRPC'}])
 
 
 def test_sql_card_update_does_not_publish_pending_agent(registry):

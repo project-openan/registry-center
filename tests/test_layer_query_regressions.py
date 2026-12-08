@@ -26,7 +26,8 @@ BASE = '/rest/v1/registry-center/agent-cards'
 def card(org='Org-A', name='Agent-A'):
     return AgentCard(name=name, provider={'organization': org, 'url': 'https://example.test'},
                      description='Review probe agent', version='1.0.0',
-                     default_input_modes=['text/plain'], default_output_modes=['text/plain'])
+                     default_input_modes=['text/plain'], default_output_modes=['text/plain'],
+                     capabilities={}, supported_interfaces=[{'url': 'https://example.test/a2a', 'protocol_binding': 'JSONRPC'}])
 
 
 def request(path, body):

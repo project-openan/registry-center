@@ -26,7 +26,8 @@ BASE = '/rest/v1/registry-center/agent-cards'
 
 def card(name='pending', org='org', description='test'):
     return AgentCard(name=name, description=description, version='1',
-                     provider={'organization': org, 'url': 'https://example.com'})
+                     provider={'organization': org, 'url': 'https://example.com'},
+                     capabilities={}, supported_interfaces=[{'url': 'https://example.test/a2a', 'protocol_binding': 'JSONRPC'}])
 
 
 @pytest.fixture

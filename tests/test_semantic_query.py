@@ -72,7 +72,8 @@ def sample_agent_card():
             "tags": ["energy", "optimization"],
             "inputModes": ["text/plain"],
             "outputModes": ["text/plain"]
-        }]
+        }],
+        "supportedInterfaces": [{"url": "https://example.com/a2a", "protocolBinding": "JSONRPC"}]
     }), AgentCard())
 
 

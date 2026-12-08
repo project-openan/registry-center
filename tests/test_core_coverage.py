@@ -1280,8 +1280,12 @@ def test_retrieve_records_by_task_selects_from_authoritative_records(registry):
     断言点: 记录里的卡片名与 owner + 提示词包含两个候选
     防回归: 若返回的是卡片而非记录，调用方会丢失归属信息
     """
-    registry.register(make_card('alpha', 'org-a'), owner='owner-1')
-    registry.register(make_card('beta', 'org-a'))
+    alpha, beta = make_card('alpha', 'org-a'), make_card('beta', 'org-a')
+    for card in (alpha, beta):  # semantic candidates must be dispatchable (#105)
+        card.capabilities.SetInParent()
+        card.supported_interfaces.add(url='https://example.com/a2a', protocol_binding='JSONRPC')
+    registry.register(alpha, owner='owner-1')
+    registry.register(beta)
     registry._llm = _FakeLLM(payload=[{'name': 'alpha', 'organization': 'org-a'}])
 
     records = registry.retrieve_records_by_task('diagnostics', 5)

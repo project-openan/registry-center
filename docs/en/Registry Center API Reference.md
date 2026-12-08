@@ -461,7 +461,7 @@ must present a valid client certificate. See [current transport details](../tran
 
 - Description
 
-    Based on the unique combination of Agent name and organization, precisely query and return the complete details of a single Agent. Only agents in published status are returned; if the agent does not exist or exists but is not published, the API returns 200 with an empty agentCards list, without distinguishing the two cases.
+    Based on the unique combination of Agent name and organization, precisely query and return the complete details of a single Agent. Only agents in published status are returned, and a published card that lacks the fields consumers need (see Table 2 and Table 3) is hidden as well; if the agent does not exist, is not published or is hidden, the API returns 200 with an empty agentCards list, without distinguishing the cases.
 
 - Interface Constraints
 
@@ -579,7 +579,7 @@ must present a valid client certificate. See [current transport details](../tran
 
   | Status Code | Description                      |
   |--------|----------------------------|
-  | 200 | Query successful (returns an empty agentCards list if the agent does not exist or is not published). |
+  | 200 | Query successful (returns an empty agentCards list if the agent does not exist, is not published or is hidden as incomplete). |
   | 500 | Query failed, internal service error.         |
   | 503 | Service busy.                          |
 
@@ -810,7 +810,7 @@ must present a valid client certificate. See [current transport details](../tran
 
 - Description
 
-    This API receives a natural language task description and selects matching published Agents. Pending cards are excluded before the selection model is called. Semantic retrieval depends on the `chat` capability defined in `etc/config/models.yaml` — the entry names its secret through `api_key_env`, and the value comes from the process environment or `.env`. Missing model configuration, model invocation failure, or invalid model output returns 503; a successful search with no matches returns 200 with an empty agentCards list.
+    This API receives a natural language task description and selects matching published Agents. Pending cards, and published cards that lack the fields consumers need, are excluded before the selection model is called. Semantic retrieval depends on the `chat` capability defined in `etc/config/models.yaml` — the entry names its secret through `api_key_env`, and the value comes from the process environment or `.env`. Missing model configuration, model invocation failure, or invalid model output returns 503; a successful search with no matches returns 200 with an empty agentCards list.
 
 - Interface Constraints
 
@@ -957,7 +957,7 @@ The following routes return registration metadata. In main-port Token mode they 
 | GET | `/agent-cards-with-layer/{organization}/{name}` | URL-encoded organization and name | agentCard, layer; 404 when not visible |
 | POST | `/agent-cards-with-layer/semantic-query` | Required non-empty task; optional layer, topN 1–50 (default 10) | agents, count |
 
-Only published records are visible; unhealthy records are additionally hidden when the health-hiding policy is enabled. Semantic queries require usable model configuration; layer metadata may require storage migration. Invalid JSON/parameters return 422, role denial 403, rate limiting 429, unavailable storage/migration or concurrency 503. General failures return 500; authentication may fail before request validation.
+Only published records are visible; published cards that lack the fields consumers need are hidden, and unhealthy records are additionally hidden when the health-hiding policy is enabled. Semantic queries require usable model configuration; layer metadata may require storage migration. Invalid JSON/parameters return 422, role denial 403, rate limiting 429, unavailable storage/migration or concurrency 503. General failures return 500; authentication may fail before request validation.
 
 Example (an existing administrative token, trusted HTTPS deployment):
 
