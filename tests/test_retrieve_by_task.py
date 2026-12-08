@@ -66,6 +66,7 @@ class TestRetrieveByTask:
             "capabilities": {"streaming": False},
             "default_input_modes": [],
             "default_output_modes": [],
+            "supported_interfaces": [{"url": "https://test.org/a2a", "protocol_binding": "JSONRPC"}],
         }
         return AgentCard(**data)
 

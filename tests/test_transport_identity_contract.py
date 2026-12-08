@@ -91,7 +91,8 @@ def test_real_main_port_bearer_discovery_and_signed_card(protocol, tmp_path, mon
     monkeypatch.setattr(custom_handle, "get_registry", lambda: registry)
     registry_dependency = server.get_registry
     server.app.dependency_overrides[registry_dependency] = lambda: registry
-    card = AgentCard(name="diagnostics", provider={"organization": "test-org"})
+    card = AgentCard(name="diagnostics", provider={"organization": "test-org"}, capabilities={},
+                     supported_interfaces=[{"url": "https://example.com/a2a", "protocol_binding": "JSONRPC"}])
     monkeypatch.setattr(server, "get_registry", lambda: registry)
     cert, key, pwd, private_key = _materials(tmp_path)
     signer = AgentCardSigner(str(key), str(cert), str(pwd))

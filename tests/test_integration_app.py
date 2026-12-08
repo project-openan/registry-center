@@ -250,21 +250,22 @@ class TestVisibilityRuleIsSharedWithTheMainPort:
         stub.principal = _principal(CallerRole.ANALYTICS_TOOL)
         seen = []
 
-        def spy(name, organization, registry):
-            seen.append((name, organization))
+        def spy(name, organization, registry, card=None):
+            seen.append((name, organization, card.name if card is not None else None))
             return True
 
         monkeypatch.setattr(app_module, "_is_discoverable", spy)
         resp = c.get("/integration/v1/agent-cards", headers=_auth_headers())
         assert resp.status_code == 200
         assert len(resp.json()["agentCards"]) == 1
-        assert seen == [("tp_agent", "tp_org")]
+        # The card handed to the predicate is the one being returned (#105).
+        assert seen == [("tp_agent", "tp_org", "tp_agent")]
 
     def test_get_by_key_calls_the_shared_predicate(self, client, monkeypatch):
         c, stub, reg = client
         reg._records[("tp_agent", "tp_org")] = _FakeRecord(make_agent_card("tp_agent", "tp_org"))
         stub.principal = _principal(CallerRole.ANALYTICS_TOOL)
-        monkeypatch.setattr(app_module, "_is_discoverable", lambda n, o, r: False)
+        monkeypatch.setattr(app_module, "_is_discoverable", lambda n, o, r, card=None: False)
 
         resp = c.get("/integration/v1/agent-cards/tp_org/tp_agent", headers=_auth_headers())
 

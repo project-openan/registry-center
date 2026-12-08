@@ -213,8 +213,16 @@ register cards without them must add them before upgrading.
 
 Publishing applies the same check. A card stored before this upgrade, for example
 one still pending review, is refused by the publish endpoint (422) and by the CLI
-`agent approval` command until it is completed with a full update (PUT). Stored
-cards are not modified by the upgrade.
+`agent approval` command until it is completed with a full update (PUT).
+
+Stored cards are not modified by the upgrade. A card that was already published
+without these fields is hidden from every discovery route on both ports (list,
+exact query, single-card query, semantic query and the layer-aware routes), the
+way pending cards are, and is left out of the semantic selection candidates. It
+stays in the management list (`GET /rest/v1/registry-center/agent-cards/manage`),
+so an operator can complete it with PUT, which makes it discoverable again, or
+remove it with DELETE. The registry logs one warning per hidden card and process,
+naming the card and the missing field.
 
 ## Containers and frontend
 

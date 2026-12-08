@@ -79,7 +79,11 @@ from agent_registry.broadcast.callback_policy import validate_callback_destinati
 from agent_registry.broadcast.subscriptions import Subscription
 from agent_registry.health import get_health_service, initialize_health_service
 from agent_registry.health.state import HealthStatus
-from agent_registry.model.validated_agentcard import incomplete_card_reason, validate_agent_card
+from agent_registry.model.validated_agentcard import (
+    incomplete_card_reason,
+    is_hidden_as_incomplete,
+    validate_agent_card,
+)
 from agent_registry.model.agent_layer import (
     UNKNOWN_LAYER,
     LAYER_UNSET,
@@ -733,6 +737,8 @@ def _published_healthy_records(records: list) -> list:
         card = record.agent_card
         if _is_hidden_unhealthy(card.name, card.provider.organization):
             continue
+        if is_hidden_as_incomplete(card):
+            continue
         result.append(record)
     return result
 
@@ -758,16 +764,25 @@ def _is_public_agent(name: str, organization: str, registry: RegistryCore) -> bo
     return registry.get_status(name, organization) == DISCOVERABLE_STATUS
 
 
-def _is_discoverable(name: str, organization: str, registry: RegistryCore) -> bool:
+def _is_discoverable(name: str, organization: str, registry: RegistryCore,
+                     card: Optional[AgentCard] = None) -> bool:
     """Visibility rule for task-discovery reads, not health monitoring.
 
-    A card is discoverable when it is published (approval granted) and heartbeat
-    detection is not hiding it. List, exact query and semantic query must all
-    apply this same predicate, otherwise a pending card leaks through whichever
-    path forgot it. `get_status()` returns None only for a *missing* record, so a
-    None status must hide the card rather than fall through to the legacy default.
+    A card is discoverable when it is published (approval granted), complete
+    enough for consumers to dispatch to (#105), and heartbeat detection is not
+    hiding it. List, exact query and semantic query must all apply this same
+    predicate, otherwise a pending card leaks through whichever path forgot it.
+    `get_status()` returns None only for a *missing* record, so a None status
+    must hide the card rather than fall through to the legacy default.
+
+    Callers pass the card they are about to return, so the card that is checked
+    is the card that is sent; without one, the stored card is read.
     """
     if not _is_public_agent(name, organization, registry):
+        return False
+    if card is None:
+        card = registry.find_by_key(name, organization)
+    if card is not None and is_hidden_as_incomplete(card):
         return False
     return not _is_hidden_unhealthy(name, organization)
 
@@ -1070,7 +1085,7 @@ async def list_agents_exact(
 
         published_agents = []
         for agent in agents:
-            if not _is_discoverable(agent.name, agent.provider.organization, registry):
+            if not _is_discoverable(agent.name, agent.provider.organization, registry, card=agent):
                 continue
             agent_dict = MessageToDict(agent)
             published_agents.append(agent_dict)
@@ -1534,7 +1549,7 @@ async def retrieve_agents_by_task(
             except LayerMigrationRequiredError as exc:
                 raise CustomHTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
         agents = [agent for agent in agents
-                  if _is_discoverable(agent.name, agent.provider.organization, registry)]
+                  if _is_discoverable(agent.name, agent.provider.organization, registry, card=agent)]
         result = [MessageToDict(agent) for agent in agents]
         logger.info("Retrieve agents result: {} agents", len(result))
         return {"agentCards": result}
@@ -1568,7 +1583,7 @@ async def get_agent(
         if record is None:
             return {"agentCards": []}
 
-        if not _is_discoverable(name, organization, registry):
+        if not _is_discoverable(name, organization, registry, card=record.agent_card):
             return {"agentCards": []}
 
         agent_dict = MessageToDict(record.agent_card)
@@ -1603,7 +1618,8 @@ async def get_agent_registration(
     async with semaphore_guard(get_semaphore):
         record = registry.get_by_key_with_owner(name, organization)
         if (record is None or getattr(record, "status", "published") != "published"
-                or _is_hidden_unhealthy(name, organization)):
+                or _is_hidden_unhealthy(name, organization)
+                or is_hidden_as_incomplete(record.agent_card)):
             raise CustomHTTPException(status.HTTP_404_NOT_FOUND, "Agent not found")
         return _registration_record_to_dict(record)
 

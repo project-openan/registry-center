@@ -479,7 +479,7 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
 
 - 功能描述
 
-    根据Agent的name和organization的唯一组合，精确查询并返回单个Agent的完整详细信息。仅返回已发布（published）状态的Agent；Agent不存在或存在但未发布时均返回200和空agentCards列表，两者不做区分。
+    根据Agent的name和organization的唯一组合，精确查询并返回单个Agent的完整详细信息。仅返回已发布（published）状态的Agent，缺少消费方必需字段的已发布卡片（见表2、表3）同样被隐藏；Agent不存在、未发布或被隐藏时均返回200和空agentCards列表，不做区分。
 
 - 接口约束
 
@@ -828,7 +828,7 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
 
 - 功能描述
 
-    该接口接收自然语言任务描述并选择匹配的已发布 Agent；待审批 Card 在构造模型提示词前即被过滤。需在 `etc/config/models.yaml` 中配置可用的 `chat` 能力（通过 `api_key_env` 指明密钥所在的环境变量，值放在进程环境变量或 `.env`）。模型未配置、调用失败或返回无法解析的内容时返回 503；正常检索无匹配时才返回 200 和空 agentCards 列表。
+    该接口接收自然语言任务描述并选择匹配的已发布 Agent；待审批 Card 以及缺少消费方必需字段的已发布 Card 在构造模型提示词前即被过滤。需在 `etc/config/models.yaml` 中配置可用的 `chat` 能力（通过 `api_key_env` 指明密钥所在的环境变量，值放在进程环境变量或 `.env`）。模型未配置、调用失败或返回无法解析的内容时返回 503；正常检索无匹配时才返回 200 和空 agentCards 列表。
 
 - 接口约束
 
@@ -963,7 +963,7 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
 
 ## 查询带层级的AgentCard
 
-主端口 Token 模式下，三个带层级元数据接口均要求 `nms_oss` 管理员凭据，普通发现/vendor 角色会返回 403；身份认证与 mTLS 分开执行。只返回 published 卡片，是否隐藏不健康卡片取决于健康隐藏开关。下面响应示例中的简化 AgentCard 仅展示返回形态，不可直接用于注册。
+主端口 Token 模式下，三个带层级元数据接口均要求 `nms_oss` 管理员凭据，普通发现/vendor 角色会返回 403；身份认证与 mTLS 分开执行。只返回 published 卡片，缺少消费方必需字段的已发布卡片同样被隐藏，是否隐藏不健康卡片取决于健康隐藏开关。下面响应示例中的简化 AgentCard 仅展示返回形态，不可直接用于注册。
 
 - 典型场景
 
@@ -971,7 +971,7 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
 
 - 功能描述
 
-    按层级、分页参数查询已发布且符合健康可见性策略的 Agent。`layer`缺省时不限制层级；提供`layer`时按字符串精确匹配。响应中的`agentCard`内容与注册时保存的AgentCard一致，层级作为同级字段返回。
+    按层级、分页参数查询已发布、字段完整且符合健康可见性策略的 Agent。`layer`缺省时不限制层级；提供`layer`时按字符串精确匹配。响应中的`agentCard`内容与注册时保存的AgentCard一致，层级作为同级字段返回。
 
 - 调用方法
 
@@ -1052,7 +1052,7 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
 
 - 功能描述
 
-    按`organization`和`name`精确查询一个已发布且符合健康可见性策略的 Agent。查询不到时返回404。
+    按`organization`和`name`精确查询一个已发布、字段完整且符合健康可见性策略的 Agent。查询不到时返回404。
 
 - 调用方法
 

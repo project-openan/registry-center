@@ -65,7 +65,8 @@ def _mock_agent(name="TestAgent", org="TestOrg", desc="Test", status="published"
         description=desc, version="1.0.0",
         capabilities={"streaming": False},
         default_input_modes=[], default_output_modes=[],
-        skills=[]
+        skills=[],
+        supported_interfaces=[{"url": "https://test.org/a2a", "protocol_binding": "JSONRPC"}]
     )
 
 

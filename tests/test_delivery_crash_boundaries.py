@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
+from a2a.types import AgentCard
 
 from agent_registry import server
 from agent_registry.broadcast.dispatcher import WebhookDispatcher
@@ -290,7 +291,10 @@ def test_shared_outbox_allows_outer_uow_to_append_twice_while_another_writer_wai
 async def test_health_monitor_stream_keeps_published_unhealthy_notifications(monkeypatch, hide, health_status):
     health = SimpleNamespace(enabled=True, hide_unhealthy_results=hide,
                              status_of=lambda *args: health_status)
+    complete = AgentCard(name='same', provider={'organization': 'org'}, capabilities={},
+                         supported_interfaces=[{'url': 'https://example.com/a2a', 'protocol_binding': 'JSONRPC'}])
     registry = SimpleNamespace(get_status=lambda *args: 'published',
+                               find_by_key=lambda *args: complete,
                                require_authoritative_store=lambda *args: None)
     bus = EventBus(MemoryOutbox())
     monkeypatch.setattr(server, 'get_health_service', lambda: health)

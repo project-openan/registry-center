@@ -16,12 +16,14 @@
 #    under the License.
 
 import re
+import threading
 from typing import Optional
 
 from a2a.types import AgentCard, AgentProvider, AgentSkill, AgentCapabilities, AgentInterface
 from fastapi import HTTPException, status
 from google.protobuf.internal.containers import RepeatedScalarFieldContainer, RepeatedCompositeFieldContainer
 from google.protobuf.json_format import MessageToJson
+from loguru import logger
 from pydantic import HttpUrl
 
 from .blacklist_config import (
@@ -231,6 +233,36 @@ def incomplete_card_reason(agent: AgentCard) -> Optional[str]:
     if any(not interface.protocol_binding.strip() for interface in agent.supported_interfaces):
         return 'Each supported interface requires a protocolBinding.'
     return None
+
+
+# (organization, name) of incomplete cards already reported, so a frequent
+# poller does not repeat the warning on every read (#105).
+_hidden_incomplete_reported: set = set()
+_hidden_incomplete_reported_lock = threading.Lock()
+
+
+def is_hidden_as_incomplete(agent: AgentCard) -> bool:
+    """True for a card consumers cannot dispatch to, which discovery hides.
+
+    Registration, update and publish refuse such cards (#105), but cards stored
+    before that check may still be published. Every discovery path, including
+    the semantic-selection candidates, hides them through this function, so a
+    hidden card is reported whichever path hides it first. The management list
+    keeps them so an operator can repair one with PUT or remove it with DELETE.
+    Each card is logged once per process.
+    """
+    reason = incomplete_card_reason(agent)
+    if reason is None:
+        return False
+    key = (agent.provider.organization, agent.name)
+    with _hidden_incomplete_reported_lock:
+        first_report = key not in _hidden_incomplete_reported
+        _hidden_incomplete_reported.add(key)
+    if first_report:
+        logger.warning(f"Hiding incomplete agent card from discovery: name={agent.name}, "
+                       f"org={agent.provider.organization}: {reason} "
+                       f"Update it with PUT or remove it with DELETE.")
+    return True
 
 
 def validate_required_fields(agent: AgentCard):

@@ -72,6 +72,7 @@ from agent_registry.server import (
 from agent_registry.signature.agent_card_signature_validator import AgentCardSignatureValidator
 from agent_registry.agent_registry.agent_card_signer import AgentCardSigner
 from agent_registry.model.agent_layer import normalize_layer
+from agent_registry.model.validated_agentcard import is_hidden_as_incomplete
 from agent_registry.persistence.milvus_layer_migration import LayerMigrationRequiredError
 import agent_registry.integration.authn  # noqa: F401 - registers the built-in authn handler
 from agent_registry.request_validation import card_batch, semantic_query as validate_semantic_query
@@ -518,7 +519,7 @@ async def list_agents(
         for agent in agents:
             # Same predicate as the main port: status *and* health hiding. Keeping a
             # second copy of the rule here is how a pending card leaks out of one port.
-            if not _is_discoverable(agent.name, agent.provider.organization, registry):
+            if not _is_discoverable(agent.name, agent.provider.organization, registry, card=agent):
                 continue
             published_agents.append(MessageToDict(agent))
         await audit_integration(OperationName.QUERY_AGENT, principal, True,
@@ -544,7 +545,8 @@ async def get_agent(
         record = await get_handle.handle(name, organization)
         registry = get_registry_dependency()
         result: List[dict] = []
-        if record is not None and _is_discoverable(name, organization, registry):
+        if record is not None and _is_discoverable(name, organization, registry,
+                                                   card=record.agent_card):
             result = [MessageToDict(record.agent_card)]
         await audit_integration(OperationName.QUERY_AGENT, principal, True,
                                 {"name": name, "organization": organization,
@@ -643,7 +645,7 @@ async def semantic_query(
             except LayerMigrationRequiredError as exc:
                 raise CustomHTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
         agents = [a for a in agents
-                  if _is_discoverable(a.name, a.provider.organization, registry)]
+                  if _is_discoverable(a.name, a.provider.organization, registry, card=a)]
         result = [MessageToDict(a) for a in agents]
         await audit_integration(OperationName.RETRIEVE_AGENT, principal, True,
                                 {"top_n": top_n, "count": len(result), "layer": layer or ''})
@@ -674,7 +676,8 @@ async def get_agent_registration(
     registry = get_registry_dependency()
     record = registry.get_by_key_with_owner(name, organization)
     if (record is None or getattr(record, "status", "published") != "published"
-            or _is_hidden_unhealthy(name, organization)):
+            or _is_hidden_unhealthy(name, organization)
+            or is_hidden_as_incomplete(record.agent_card)):
         await audit_integration(OperationName.QUERY_AGENT, principal, True,
                                 {"name": name, "organization": organization, "found": False})
         raise CustomHTTPException(status.HTTP_404_NOT_FOUND, "Agent not found")

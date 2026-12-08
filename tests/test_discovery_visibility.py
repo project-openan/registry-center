@@ -57,6 +57,7 @@ def make_agent(name="TestAgent", org="TestOrg", desc="Test agent"):
         default_input_modes=[],
         default_output_modes=[],
         skills=[],
+        supported_interfaces=[{"url": "https://test.org/a2a", "protocol_binding": "JSONRPC"}],
     )
 
 
