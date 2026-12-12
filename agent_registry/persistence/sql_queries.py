@@ -517,6 +517,13 @@ class SQLiteQueries(str, Enum):
     """
 
 
+GAUSS_CARD_INSERT = """
+        INSERT INTO agent_card (name, organization, owner, description, url, version, status, layer, provider_json,
+                                capabilities_json, skills_json, default_input_modes, default_output_modes,
+                                agent_card_json, created_at, updated_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"""
+
+
 class GaussDBQueries(str, Enum):
     """SQL queries for GaussDB backend (placeholder: %s, JSON stored as TEXT).
 
@@ -611,13 +618,7 @@ class GaussDBQueries(str, Enum):
         CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_owner_unique ON agent_card(name, organization, owner)
     """
 
-    CREATE_AGENT_WITH_OWNER = """
-        INSERT INTO agent_card (name, organization, owner, description, url, version, status, layer, provider_json,
-                                capabilities_json, skills_json, default_input_modes, default_output_modes,
-                                agent_card_json, created_at, updated_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-        ON CONFLICT (name, organization, owner) DO NOTHING
-    """
+    CREATE_AGENT_WITH_OWNER = GAUSS_CARD_INSERT + " ON CONFLICT (name, organization, owner) DO NOTHING"
 
     FIND_BY_KEY_WITH_OWNER = """
         SELECT agent_card_json, owner, status, tags, created_at, updated_at, layer FROM agent_card

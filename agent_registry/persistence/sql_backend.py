@@ -375,6 +375,10 @@ class SqlStorageBackend(StorageBackend):
 
     # ---- StorageBackend implementation ----
 
+    @property
+    def agent_insert_sql(self) -> str:
+        return self.queries.CREATE_AGENT_WITH_OWNER.value
+
     def create(self, agent: AgentCard, owner: Optional[str] = None,
                status: str = 'published',
                layer: str = UNKNOWN_LAYER) -> bool:
@@ -383,7 +387,7 @@ class SqlStorageBackend(StorageBackend):
             logger.warning(f"Agent already exists: {agent.name} (org={agent.provider.organization})")
             return False
         affected = self._execute_write(
-            self.queries.CREATE_AGENT_WITH_OWNER.value,
+            self.agent_insert_sql,
             self._get_agent_fields(agent, owner, status, layer)
         )
         if affected > 0:

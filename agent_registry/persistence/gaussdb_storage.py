@@ -25,6 +25,7 @@ happen at query time where JSON operators are needed.
 """
 
 import json
+from functools import cached_property
 
 import psycopg2
 from psycopg2 import pool
@@ -37,7 +38,7 @@ from .connection import (
     ensure_pg_tables,
 )
 from .sql_backend import SqlStorageBackend
-from .sql_queries import GaussDBQueries
+from .sql_queries import GAUSS_CARD_INSERT, GaussDBQueries
 
 
 class GaussDBStorage(SqlStorageBackend):
@@ -81,6 +82,19 @@ class GaussDBStorage(SqlStorageBackend):
     @classmethod
     def _ensure_table_exists(cls, conn_pool: pool.ThreadedConnectionPool):
         ensure_pg_tables(conn_pool, GaussDBQueries)
+
+    @cached_property
+    def native_duplicate_ignore(self) -> bool:
+        # PostgreSQL also backs gauss profiles. Probe once per pool before the
+        # first insert; retrying a syntax error would abort the transaction.
+        version, = self._execute_read_one("SELECT version()")
+        return "opengauss" in version.lower()
+
+    @property
+    def agent_insert_sql(self) -> str:
+        if self.native_duplicate_ignore:
+            return GAUSS_CARD_INSERT + " ON DUPLICATE KEY UPDATE NOTHING"
+        return super().agent_insert_sql
 
     # ---- connection management ----
 

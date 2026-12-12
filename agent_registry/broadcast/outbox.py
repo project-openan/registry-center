@@ -703,9 +703,12 @@ class SqlOutbox(OutboxStore):
         ):
             # A caught duplicate exception still aborts a PostgreSQL transaction.
             # Use a targeted conflict clause, preserving existing delivery state.
-            conflict = (" ON DUPLICATE KEY UPDATE event_id = event_id"
-                        if self._backend.dialect == 'mysql' else
-                        " ON CONFLICT (subscription_id, event_id) DO NOTHING")
+            if self._backend.dialect == "mysql":
+                conflict = " ON DUPLICATE KEY UPDATE event_id = event_id"
+            elif self._backend.dialect == "gaussdb" and self._backend.native_duplicate_ignore:
+                conflict = " ON DUPLICATE KEY UPDATE NOTHING"
+            else:
+                conflict = " ON CONFLICT (subscription_id, event_id) DO NOTHING"
             self._backend._execute_write(
                 "INSERT INTO registry_event_deliveries "
                 "(subscription_id, event_id, registry_version, status, attempts, "
