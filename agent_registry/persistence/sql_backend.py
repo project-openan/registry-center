@@ -41,6 +41,8 @@ class SqlStorageBackend(StorageBackend):
     # Dialect name for auxiliary SQL stores that need dialect-specific SQL
     # (e.g. the outbox version counter: MySQL has no UPDATE ... RETURNING).
     dialect = "sql"
+    # Duplicate fan-out must preserve the existing delivery status and attempts.
+    delivery_conflict_clause = " ON CONFLICT (subscription_id, event_id) DO NOTHING"
     # Whether the dialect supports `CREATE INDEX IF NOT EXISTS`. Backends that
     # don't (e.g. MySQL) set this to False; auxiliary SQL stores use it to pick
     # a duplicate-tolerant plain CREATE INDEX instead.
