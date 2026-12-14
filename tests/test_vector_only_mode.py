@@ -169,6 +169,16 @@ class TestVectorOnlyRefusesToGuess:
         assert vector_db.insert_entity.called
         assert bus.event_types == [events_module.EventType.AGENT_REGISTERED]
 
+    def test_nested_card_stays_out_of_dynamic_milvus_metadata(self, vector_registry, vector_db):
+        card = make_agent()
+        card.skills.add(id="search", name="search", description="Search", tags=["one", "two"])
+        vector_registry.embedding_tool.embed.return_value = [0.5] * 1024
+        assert vector_registry.register(card, use_vectordb=True, owner="team")
+        row = vector_db.insert_entity.call_args.args[0]["entity"]
+        assert json.loads(row["agent_card"])["skills"][0]["tags"] == ["one", "two"]
+        static = {"id", "embedding", "name", "description", "organization", "agent_card", "layer"}
+        assert {k: v for k, v in row.items() if k not in static} == {"owner": "team", "status": "published"}
+
     def test_registration_helpers_stay_index_aware(self, vector_registry, vector_db):
         """The registration path itself must keep working in this mode.
 

@@ -4,9 +4,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Known advisories in the installed Python dependencies (#97). Blocking: the job
-# fails on any advisory rated high or critical, or one that has no rating at all
-# (scripts/dependency_audit.py explains the rating). It also runs daily against
-# main, so a new advisory is noticed without waiting for a pull request.
+# fails on high, critical or unreviewed unrated advisories. The dated Milvus
+# review in scripts/dependency_audit.py still reports each warning and expires
+# on 2026-12-28 UTC. Daily checks on main catch new advisories between PRs.
 name: Dependency audit
 
 on:
