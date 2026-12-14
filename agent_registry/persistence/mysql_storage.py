@@ -65,6 +65,7 @@ class MySQLStorage(SqlStorageBackend):
     # MySQL has no UPDATE ... RETURNING: the outbox allocates versions with
     # LAST_INSERT_ID(expr) + SELECT LAST_INSERT_ID() instead.
     dialect = "mysql"
+    delivery_conflict_clause = " ON DUPLICATE KEY UPDATE event_id = event_id"
 
     def __init__(self, conn_pool: PooledDB):
         self.pool = conn_pool

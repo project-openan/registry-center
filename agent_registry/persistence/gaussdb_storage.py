@@ -37,7 +37,7 @@ from .connection import (
     ensure_pg_tables,
 )
 from .sql_backend import SqlStorageBackend
-from .sql_queries import GaussDBQueries
+from .sql_queries import GAUSS_CARD_INSERT, GaussDBQueries
 
 
 class GaussDBStorage(SqlStorageBackend):
@@ -46,6 +46,7 @@ class GaussDBStorage(SqlStorageBackend):
     queries = GaussDBQueries
     _integrity_error = psycopg2.IntegrityError
     dialect = "gaussdb"
+    _card_insert = GaussDBQueries.CREATE_AGENT_WITH_OWNER.value
 
     def __init__(self, conn_pool: pool.ThreadedConnectionPool):
         self.pool = conn_pool
@@ -69,7 +70,12 @@ class GaussDBStorage(SqlStorageBackend):
                     host, port, database, user)
 
         instance = cls(connection_pool)
-        instance._ensure_table_exists(connection_pool)
+        try:
+            instance._ensure_table_exists(connection_pool)
+            instance._configure_inserts()
+        except Exception:
+            instance.close()
+            raise
         return instance
 
     @classmethod
@@ -81,6 +87,25 @@ class GaussDBStorage(SqlStorageBackend):
     @classmethod
     def _ensure_table_exists(cls, conn_pool: pool.ThreadedConnectionPool):
         ensure_pg_tables(conn_pool, GaussDBQueries)
+
+    def _configure_inserts(self) -> None:
+        # PG-compatible servers have different insert grammars. EXPLAIN without
+        # ANALYZE plans but never executes the insert. Each probe is rolled back
+        # before borrowing a connection again, outside any business transaction.
+        try:
+            self._plan_insert(self._card_insert)
+        except (psycopg2.errors.SyntaxError, psycopg2.errors.FeatureNotSupported):
+            clause = " ON DUPLICATE KEY UPDATE NOTHING"
+            self._plan_insert(GAUSS_CARD_INSERT + clause)
+            self._card_insert = GAUSS_CARD_INSERT + clause
+            self.delivery_conflict_clause = clause
+
+    def _plan_insert(self, sql: str) -> None:
+        self._execute_read_one("EXPLAIN " + sql, (None,) * sql.count("%s"))
+
+    @property
+    def agent_insert_sql(self) -> str:
+        return self._card_insert
 
     # ---- connection management ----
 

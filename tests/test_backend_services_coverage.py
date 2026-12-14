@@ -26,6 +26,7 @@ import json
 import socket as socket_mod
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -194,6 +195,7 @@ def _run_pg_like_init(monkeypatch, storage_cls, module, key_prefix):
     """驱动 init() 全流程：拦截建库/建池/建表，断言配置读取与连接池装配。"""
     ensure_calls = []
     pool = _FakePool()
+    pool.getconn_result = Mock(closed=False)
     table_calls = []
 
     monkeypatch.setattr(module, "ensure_pg_database",

@@ -627,6 +627,8 @@ The Registry Center supports pluggable persistence backends selected via `persis
 | gauss | Huawei GaussDB (PG-protocol compatible) | psycopg2 |
 | mysql | MySQL 5.7+ / 8.0 | PyMySQL + DBUtils |
 
+The `gauss` backend plans an agent insert with `EXPLAIN` at startup, without writing a row. It tries `ON CONFLICT` first, then `ON DUPLICATE KEY UPDATE NOTHING` only for syntax or unsupported-feature errors. If neither form works, or if permissions or connectivity fail, initialization fails. Duplicate delivery inserts keep the existing status and attempt count.
+
 All SQL backends share one CRUD engine (`agent_registry/persistence/sql_backend.py`) and provide their dialect-specific SQL in `agent_registry/persistence/sql_queries.py`. Adding a new database type requires: a new query enum, a `SqlStorageBackend` subclass, a factory branch in `agent_registry/persistence/__init__.py`, and a connection profile plus template in `etc/conf/db/`.
 
 In SQL mode, initialize the broadcast service with the same storage instance before writing Agent records: `initialize_broadcast_service(registry.storage, registry.persistence_mode)`. The normal server startup does this automatically. Embedded callers, CLI scripts, and tests must do it explicitly; otherwise writes fail before changing the record. If a broadcast singleton was created earlier with a file or memory outbox, startup fails rather than silently using a non-transactional outbox. File/vector modes do not require this SQL binding.

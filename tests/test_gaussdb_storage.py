@@ -15,6 +15,8 @@ for maximum portability across GaussDB versions.
 
 import pytest
 
+from agent_registry.broadcast.events import EventType, build_event
+from agent_registry.broadcast.outbox import SqlOutbox
 from agent_registry.model.tag import Tag
 
 
@@ -80,6 +82,23 @@ class TestGaussDBStorageInit:
 
 
 class TestGaussDBStorageCRUD:
+    def test_duplicate_inserts_preserve_transaction_and_delivery(self, clean_gauss_tables, make_agent):
+        storage = clean_gauss_tables
+        card = make_agent("repeat", "org")
+        params = storage._get_agent_fields(card, "owner", "published", "service")
+        with storage.transaction():
+            assert storage._execute_write(storage.agent_insert_sql, params) == 1
+            assert storage._execute_write(storage.agent_insert_sql, params) == 0
+            assert storage.count() == 1
+
+        box = SqlOutbox(storage)
+        event = box.append(build_event(EventType.AGENT_REGISTERED, {"name": "repeat", "organization": "org"}, 0))
+        box.ensure_deliveries(event, ["sub"])
+        box.mark_delivery("sub", event.event_id, "delivery_failed")
+        box.ensure_deliveries(event, ["sub"])
+        assert box.delivery_attempts(event.event_id, "sub") == 1
+        assert box.delivery_status(event.event_id, "sub") == "delivery_failed"
+
     def test_create_and_find_by_key(self, clean_gauss_tables, make_agent):
         agent = make_agent("gauss_agent_1", "org_1")
         assert clean_gauss_tables.create(agent) is True

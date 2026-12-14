@@ -701,16 +701,12 @@ class SqlOutbox(OutboxStore):
             [(s, DELIVERY_PENDING) for s in subscription_ids]
             + [(s, DELIVERY_SKIPPED) for s in skipped_subscription_ids]
         ):
-            # A caught duplicate exception still aborts a PostgreSQL transaction.
-            # Use a targeted conflict clause, preserving existing delivery state.
-            conflict = (" ON DUPLICATE KEY UPDATE event_id = event_id"
-                        if self._backend.dialect == 'mysql' else
-                        " ON CONFLICT (subscription_id, event_id) DO NOTHING")
             self._backend._execute_write(
                 "INSERT INTO registry_event_deliveries "
                 "(subscription_id, event_id, registry_version, status, attempts, "
                 "last_error, updated_at) "
-                f"VALUES ({self._ph}, {self._ph}, {self._ph}, {self._ph}, 0, NULL, {self._ph})" + conflict,
+                f"VALUES ({self._ph}, {self._ph}, {self._ph}, {self._ph}, 0, NULL, {self._ph})"
+                + self._backend.delivery_conflict_clause,
                 (str(subscription_id), event.event_id, event.registry_version,
                  status, utc_now_iso())
             )

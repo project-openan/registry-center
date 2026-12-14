@@ -41,6 +41,8 @@ class SqlStorageBackend(StorageBackend):
     # Dialect name for auxiliary SQL stores that need dialect-specific SQL
     # (e.g. the outbox version counter: MySQL has no UPDATE ... RETURNING).
     dialect = "sql"
+    # Duplicate fan-out must preserve the existing delivery status and attempts.
+    delivery_conflict_clause = " ON CONFLICT (subscription_id, event_id) DO NOTHING"
     # Whether the dialect supports `CREATE INDEX IF NOT EXISTS`. Backends that
     # don't (e.g. MySQL) set this to False; auxiliary SQL stores use it to pick
     # a duplicate-tolerant plain CREATE INDEX instead.
@@ -375,6 +377,10 @@ class SqlStorageBackend(StorageBackend):
 
     # ---- StorageBackend implementation ----
 
+    @property
+    def agent_insert_sql(self) -> str:
+        return self.queries.CREATE_AGENT_WITH_OWNER.value
+
     def create(self, agent: AgentCard, owner: Optional[str] = None,
                status: str = 'published',
                layer: str = UNKNOWN_LAYER) -> bool:
@@ -383,7 +389,7 @@ class SqlStorageBackend(StorageBackend):
             logger.warning(f"Agent already exists: {agent.name} (org={agent.provider.organization})")
             return False
         affected = self._execute_write(
-            self.queries.CREATE_AGENT_WITH_OWNER.value,
+            self.agent_insert_sql,
             self._get_agent_fields(agent, owner, status, layer)
         )
         if affected > 0:
