@@ -17,6 +17,7 @@ import io
 import json
 import sys
 import urllib.error
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -239,7 +240,8 @@ def test_an_unreadable_osv_body_is_retried_like_a_network_error(audit):
 
 def test_pip_audit_audits_the_given_interpreter_from_its_own_environment(audit):
     runner = FakePipAudit([dep('requests', '2.32.5', ('PYSEC-1', ['GHSA-a'], ['2.33.0']))])
-    findings, skipped = audit.run_pip_audit('/target/python', runner)
+    findings, skipped, versions = audit.run_pip_audit('/target/python', runner)
+    assert versions == {'requests': '2.32.5'}
     cmd, env = runner.calls[0]
     assert cmd[:3] == [sys.executable, '-m', 'pip_audit']
     assert env['PIPAPI_PYTHON_LOCATION'] == '/target/python'
@@ -252,7 +254,8 @@ def test_duplicate_findings_are_reported_once_and_skipped_packages_are_kept(audi
     vuln = ('PYSEC-1', [], [])
     runner = FakePipAudit([dep('PyJWT', '2.10.1', vuln, vuln), dep('pyjwt', '2.10.1', vuln),
                            {'name': 'local-pkg', 'skip_reason': 'not on PyPI'}])
-    findings, skipped = audit.run_pip_audit('python', runner)
+    findings, skipped, versions = audit.run_pip_audit('python', runner)
+    assert versions == {'pyjwt': '2.10.1'}
     assert [f.id for f in findings] == ['PYSEC-1']
     assert skipped == [('local-pkg', 'not on PyPI')]
 
@@ -331,6 +334,84 @@ def test_ignore_matches_an_id_or_an_alias_and_reports_stale_entries(audit, monke
     assert 'warning: --ignore GHSA-gone no longer matches any finding; remove it' in out.getvalue()
     # Ignored findings are not looked up at all.
     assert set(lookup.calls) == {'PYSEC-r', 'GHSA-r'}
+
+
+ORJSON_IDS = ('PYSEC-2026-4403', 'PYSEC-2026-4404', 'PYSEC-2026-4405', 'PYSEC-2026-4406')
+
+
+def milvus_report(advisory=ORJSON_IDS[0], *, package='orjson', version='3.13.0',
+                  client='2.6.18', fixes=()):
+    return [dep('pymilvus', client), dep(package, version, (advisory, [], fixes))]
+
+
+@pytest.fixture
+def review_window(audit, monkeypatch):
+    monkeypatch.delenv('GITHUB_ACTIONS', raising=False)
+    monkeypatch.delenv('GITHUB_STEP_SUMMARY', raising=False)
+    monkeypatch.setattr(audit, 'utc_today', lambda: date(2026, 12, 14))
+    return {key: {'id': key} for key in ORJSON_IDS}
+
+
+def test_reviewed_findings_remain_visible_in_annotations_and_summary(
+        audit, review_window, monkeypatch, tmp_path):
+    summary = tmp_path / 'summary.md'
+    monkeypatch.setenv('GITHUB_ACTIONS', 'true')
+    monkeypatch.setenv('GITHUB_STEP_SUMMARY', str(summary))
+    report = [dep('pymilvus', '2.6.18'), dep('orjson', '3.13.0', *[(key, [], []) for key in ORJSON_IDS])]
+    code, out = run_main(audit, [], report, review_window)
+    assert code == 0
+    assert out.count('::warning::') == 4
+    text = summary.read_text(encoding='utf-8')
+    for key in ORJSON_IDS:
+        assert key in out and key in text
+    assert '2026-12-28' in out and '2026-12-28' in text
+    assert '4 deferred' in text and '0 ignored' in text
+
+
+@pytest.mark.parametrize('change', [
+    {'package': 'other'}, {'version': '3.13.1'}, {'client': '2.6.19'},
+    {'advisory': 'PYSEC-2026-9999'}, {'fixes': ['3.13.1']},
+])
+def test_review_does_not_cover_a_different_finding_or_available_fix(audit, review_window, change):
+    report = milvus_report(**change)
+    key = report[-1]['vulns'][0]['id']
+    assert run_main(audit, [], report, {key: {'id': key}})[0] == 1
+
+
+def test_review_needs_the_client_and_an_existing_advisory(audit, review_window):
+    assert run_main(audit, [], milvus_report()[1:], review_window)[0] == 1
+    assert run_main(audit, [], milvus_report(), {})[0] == 1
+
+
+@pytest.mark.parametrize('level', ['HIGH', 'CRITICAL'])
+def test_review_never_overrides_a_blocking_rating(audit, review_window, level):
+    key = ORJSON_IDS[0]
+    review_window[key]['aliases'] = ['GHSA-rated']
+    review_window['GHSA-rated'] = ghsa(level)
+    code, out = run_main(audit, [], milvus_report(), review_window)
+    assert code == 1 and level in out
+
+
+@pytest.mark.parametrize('day', [date(2026, 12, 13), date(2026, 12, 28)])
+def test_review_blocks_outside_the_utc_window(audit, review_window, monkeypatch, day):
+    monkeypatch.setattr(audit, 'utc_today', lambda: day)
+    assert run_main(audit, [], milvus_report(), review_window)[0] == 1
+
+
+def test_a_new_cvss_rating_uses_the_normal_policy(audit, review_window):
+    key = ORJSON_IDS[0]
+    review_window[key].update(cvss(CRITICAL_VECTOR))
+    code, out = run_main(audit, [], milvus_report(), review_window)
+    assert code == 1 and 'CRITICAL' in out and 'deferred' not in out
+    review_window[key].update(cvss(MEDIUM_VECTOR))
+    code, out = run_main(audit, [], milvus_report(), review_window)
+    assert code == 0 and 'MEDIUM' in out and 'deferred' not in out
+
+
+def test_other_unknowns_still_fail_alongside_reviewed_findings(audit, review_window):
+    report = milvus_report() + [dep('other', '1', ('PYSEC-new', [], []))]
+    code, out = run_main(audit, [], report, review_window)
+    assert code == 1 and '1 deferred' in out and 'error: UNKNOWN: other' in out
 
 
 def test_each_advisory_is_looked_up_once(audit):

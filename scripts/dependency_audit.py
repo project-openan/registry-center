@@ -8,7 +8,7 @@
 pip-audit lists the known advisories for every package installed in an
 environment, but it cannot filter them by severity. This script runs pip-audit
 against the environment of the interpreter given with --python, rates each
-finding, and fails only when a finding is high or critical.
+finding, and blocks high, critical and unreviewed unknown findings.
 
 The rating comes from OSV (https://osv.dev), looked up for the finding's ID and
 its aliases:
@@ -16,9 +16,9 @@ its aliases:
 1. the GitHub-reviewed rating of a GHSA record (LOW, MODERATE, HIGH, CRITICAL),
    the same rating GitHub's own dependency checks use;
 2. otherwise the CVSS v3 base score of a vector on any of those records;
-3. otherwise the finding is rated unknown. An unknown rating fails the audit
-   too: someone has to look at the advisory and, if it is accepted, list it with
-   --ignore.
+3. otherwise the finding is rated unknown. Unknowns block by default. A
+   time-limited review for the registry's Milvus client is applied after rating
+   and stays visible in warnings and the summary.
 
 --ignore takes an advisory ID or any of its aliases and can be repeated. Ignored
 findings and ignore entries that no longer match anything are reported, so the
@@ -31,8 +31,8 @@ audited as the service's:
     /tmp/pip-audit/bin/python -m pip install "pip-audit>=2.10,<3"
     /tmp/pip-audit/bin/python scripts/dependency_audit.py --python "$(command -v python)"
 
-Exit codes: 0 nothing high or critical, 1 at least one high, critical or unknown
-finding, 2 the audit itself failed (pip-audit or an OSV lookup did not succeed).
+Exit codes: 0 no blocking findings, 1 at least one blocking finding,
+2 the audit itself failed (pip-audit or an OSV lookup did not succeed).
 """
 
 import argparse
@@ -47,13 +47,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 OSV_VULNS_URL = 'https://api.osv.dev/v1/vulns/'
 OSV_TIMEOUT_SECONDS = 15
 OSV_ATTEMPTS = 3
 
-# Lowest to highest; 'unknown' is handled separately and always fails.
+# Lowest to highest. Unrated findings are handled separately.
 LEVELS = ('none', 'low', 'medium', 'high', 'critical')
 FAIL_AT = 'high'
 
@@ -101,6 +102,7 @@ class Finding:
 class AuditResult:
     findings: list = field(default_factory=list)
     ignored: list = field(default_factory=list)
+    deferred: list = field(default_factory=list)
     unused_ignores: list = field(default_factory=list)
     skipped: list = field(default_factory=list)
 
@@ -243,7 +245,7 @@ def rate(finding, lookup):
 
 
 def run_pip_audit(python, runner=subprocess.run):
-    """Run pip-audit against *python*'s environment; return (findings, skipped)."""
+    """Run pip-audit against *python*'s environment; return findings, skipped packages and versions."""
     with tempfile.TemporaryDirectory() as tmp:
         report = Path(tmp) / 'pip-audit.json'
         cmd = [sys.executable, '-m', 'pip_audit', '--format', 'json', '--output', str(report),
@@ -261,23 +263,55 @@ def run_pip_audit(python, runner=subprocess.run):
             raise AuditError(f'pip-audit wrote an unreadable report: {exc}') from exc
 
     findings, skipped, seen = [], [], set()
+    versions = {}
     for dep in data.get('dependencies', []):
         if 'skip_reason' in dep:
             skipped.append((dep.get('name', '?'), dep['skip_reason']))
             continue
+        package = dep['name'].lower()
+        versions[package] = dep['version']
         for vuln in dep.get('vulns', []):
-            key = (dep['name'].lower(), dep['version'], vuln['id'])
+            key = (package, dep['version'], vuln['id'])
             if key in seen:
                 continue
             seen.add(key)
             findings.append(Finding(dep['name'], dep['version'], vuln['id'],
                                     list(vuln.get('aliases') or []),
                                     list(vuln.get('fix_versions') or [])))
-    return findings, skipped
+    return findings, skipped, versions
+
+
+# Reviewed 2026-12-14 for the registry-managed Milvus schema only. AgentCard
+# is VARCHAR, embeddings are FLOAT_VECTOR, and dynamic JSON has fixed scalar
+# metadata keys. This path decodes protobuf bytes, not released memoryviews.
+# See test_nested_card_stays_out_of_dynamic_milvus_metadata. Recheck on expiry.
+MILVUS_REVIEW_END = date(2026, 12, 28)
+MILVUS_ADVISORIES = frozenset({
+    'PYSEC-2026-4403',  # JSON key substitution
+    'PYSEC-2026-4404',  # mixed string and number arrays
+    'PYSEC-2026-4405',  # released memoryview
+    'PYSEC-2026-4406',  # nested arrays
+})
+
+
+def utc_today():
+    return datetime.now(timezone.utc).date()
+
+
+def deferred_for_milvus(finding, versions, record):
+    """Keep the review narrower than an unconditional --ignore."""
+    return (
+        finding.package.lower() == 'orjson' and finding.version == '3.13.0'
+        and versions.get('pymilvus') == '2.6.18'
+        and finding.id in MILVUS_ADVISORIES
+        and record is not None and record.get('id') == finding.id
+        and finding.severity == 'unknown' and not finding.fix_versions
+        and date(2026, 12, 14) <= utc_today() < MILVUS_REVIEW_END
+    )
 
 
 def audit(python, ignores, runner=subprocess.run, lookup=fetch_osv):
-    findings, skipped = run_pip_audit(python, runner)
+    findings, skipped, versions = run_pip_audit(python, runner)
     result = AuditResult(skipped=skipped)
     used = set()
     cache = {}
@@ -293,7 +327,11 @@ def audit(python, ignores, runner=subprocess.run, lookup=fetch_osv):
             used.update(matched)
             result.ignored.append(finding)
             continue
-        result.findings.append(rate(finding, cached))
+        rate(finding, cached)
+        if deferred_for_milvus(finding, versions, cached(finding.id)):
+            result.deferred.append(finding)
+        else:
+            result.findings.append(finding)
     result.unused_ignores = sorted(set(ignores) - used)
     order = {level: n for n, level in enumerate(('unknown',) + LEVELS[::-1])}
     result.findings.sort(key=lambda f: (order[f.severity], f.package.lower(), f.id))
@@ -321,6 +359,8 @@ def report(result, out=sys.stdout, annotate=False, summary_path=None):
 
     for finding in result.findings:
         emit('error' if finding.fails else 'warning', describe(finding))
+    for finding in result.deferred:
+        emit('warning', f'{describe(finding)} - deferred until {MILVUS_REVIEW_END} UTC')
     for finding in result.ignored:
         print(f'ignored: {finding.package} {finding.version}: {finding.id}', file=out)
     for entry in result.unused_ignores:
@@ -334,10 +374,14 @@ def report(result, out=sys.stdout, annotate=False, summary_path=None):
                    f'{len(result.findings) - len(failing)} below {FAIL_AT}')
     else:
         verdict = f'no finding rated {FAIL_AT} or above ({len(result.findings)} below {FAIL_AT})'
+    if result.deferred:
+        verdict += f', {len(result.deferred)} deferred until {MILVUS_REVIEW_END} UTC'
     print(f'Dependency audit: {verdict}, {len(result.ignored)} ignored.', file=out)
 
     if summary_path:
         lines = ['## Dependency audit', '', verdict + f', {len(result.ignored)} ignored.', '']
+        if result.deferred:
+            lines += [f'- Deferred: {describe(f)}' for f in result.deferred] + ['']
         if result.findings:
             lines += ['| Severity | Package | Advisory | Fixed in | Rated by |',
                       '|---|---|---|---|---|']
