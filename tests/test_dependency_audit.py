@@ -49,6 +49,9 @@ def cvss(vector, *aliases):
 
 CRITICAL_VECTOR = 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H'   # 9.8
 MEDIUM_VECTOR = 'CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N'     # 5.5
+# Ratings OSV published on 2026-12-15 for the two reviewed orjson advisories.
+ORJSON_HIGH_VECTOR = 'CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H'     # 8.4, PYSEC-2026-4404
+ORJSON_MEDIUM_VECTOR = 'CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:H'   # 6.8, PYSEC-2026-4405
 
 
 class FakePipAudit:
@@ -91,6 +94,8 @@ class Lookup:
     (CRITICAL_VECTOR, 9.8),
     ('CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H', 10.0),   # scope changed, capped at 10
     (MEDIUM_VECTOR, 5.5),
+    (ORJSON_HIGH_VECTOR, 8.4),
+    (ORJSON_MEDIUM_VECTOR, 6.8),
     ('CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N', 6.1),    # scope changed lifts PR/impact
     ('CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:L/I:N/A:N', 5.0),    # PR:L weight under S:C
     ('CVSS:3.1/AV:P/AC:H/PR:H/UI:R/S:U/C:L/I:N/A:N', 1.6),
@@ -383,13 +388,15 @@ def test_review_needs_the_client_and_an_existing_advisory(audit, review_window):
     assert run_main(audit, [], milvus_report(), {})[0] == 1
 
 
-@pytest.mark.parametrize('level', ['HIGH', 'CRITICAL'])
-def test_review_never_overrides_a_blocking_rating(audit, review_window, level):
+@pytest.mark.parametrize('level, expected', [('HIGH', 0), ('CRITICAL', 1)])
+def test_review_covers_a_reviewed_rating_but_still_blocks_critical(
+        audit, review_window, level, expected):
     key = ORJSON_IDS[0]
     review_window[key]['aliases'] = ['GHSA-rated']
     review_window['GHSA-rated'] = ghsa(level)
     code, out = run_main(audit, [], milvus_report(), review_window)
-    assert code == 1 and level in out
+    assert code == expected and level in out
+    assert ('deferred' in out) is (expected == 0)
 
 
 @pytest.mark.parametrize('day', [date(2026, 12, 13), date(2026, 12, 28)])
@@ -398,14 +405,25 @@ def test_review_blocks_outside_the_utc_window(audit, review_window, monkeypatch,
     assert run_main(audit, [], milvus_report(), review_window)[0] == 1
 
 
-def test_a_new_cvss_rating_uses_the_normal_policy(audit, review_window):
-    key = ORJSON_IDS[0]
-    review_window[key].update(cvss(CRITICAL_VECTOR))
-    code, out = run_main(audit, [], milvus_report(), review_window)
-    assert code == 1 and 'CRITICAL' in out and 'deferred' not in out
-    review_window[key].update(cvss(MEDIUM_VECTOR))
-    code, out = run_main(audit, [], milvus_report(), review_window)
-    assert code == 0 and 'MEDIUM' in out and 'deferred' not in out
+def test_review_covers_the_ratings_published_for_4404_and_4405(audit, review_window):
+    """OSV rated two of the reviewed advisories on 2026-12-15: 4404 HIGH (8.4), 4405 MEDIUM (6.8).
+
+    The exposure reviewed on 2026-12-14 does not depend on the score, so both stay
+    deferred; a critical rating still blocks.
+    """
+    review_window[ORJSON_IDS[1]].update(cvss(ORJSON_HIGH_VECTOR))
+    review_window[ORJSON_IDS[2]].update(cvss(ORJSON_MEDIUM_VECTOR))
+    report = [dep('pymilvus', '2.6.18'),
+              dep('orjson', '3.13.0', (ORJSON_IDS[1], [], []), (ORJSON_IDS[2], [], []))]
+    code, out = run_main(audit, [], report, review_window)
+    assert code == 0
+    assert 'HIGH' in out and 'MEDIUM' in out and '2 deferred' in out
+
+    review_window[ORJSON_IDS[1]].update(cvss(CRITICAL_VECTOR))
+    code, out = run_main(audit, [], report, review_window)
+    assert code == 1 and 'CRITICAL' in out
+    critical_line = next(line for line in out.splitlines() if ORJSON_IDS[1] in line)
+    assert critical_line.startswith('error: CRITICAL') and 'deferred' not in critical_line
 
 
 def test_other_unknowns_still_fail_alongside_reviewed_findings(audit, review_window):

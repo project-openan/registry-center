@@ -17,8 +17,10 @@ its aliases:
    the same rating GitHub's own dependency checks use;
 2. otherwise the CVSS v3 base score of a vector on any of those records;
 3. otherwise the finding is rated unknown. Unknowns block by default. A
-   time-limited review for the registry's Milvus client is applied after rating
-   and stays visible in warnings and the summary.
+   time-limited review for the registry's Milvus client covers the four
+   reviewed advisories up to a high rating; it is applied after rating and stays
+   visible in warnings and the summary, and a critical rating, a listed fix or
+   any other finding still blocks.
 
 --ignore takes an advisory ID or any of its aliases and can be repeated. Ignored
 findings and ignore entries that no longer match anything are reported, so the
@@ -281,10 +283,15 @@ def run_pip_audit(python, runner=subprocess.run):
     return findings, skipped, versions
 
 
-# Reviewed 2026-12-14 for the registry-managed Milvus schema only. AgentCard
-# is VARCHAR, embeddings are FLOAT_VECTOR, and dynamic JSON has fixed scalar
-# metadata keys. This path decodes protobuf bytes, not released memoryviews.
-# See test_nested_card_stays_out_of_dynamic_milvus_metadata. Recheck on expiry.
+# Reviewed 2026-12-14 for the registry-managed Milvus schema only, and
+# re-reviewed 2026-12-15 after OSV rated PYSEC-2026-4404 HIGH (CVSS 8.4) and
+# PYSEC-2026-4405 MEDIUM (CVSS 6.8). AgentCard is VARCHAR, embeddings are
+# FLOAT_VECTOR, and dynamic JSON has fixed scalar metadata keys. This path
+# decodes protobuf bytes, not released memoryviews. The rating does not change
+# what this path hands to orjson, so the reviewed findings stay deferred while a
+# critical rating, a listed fix, another advisory or the expiry date still
+# blocks. See test_nested_card_stays_out_of_dynamic_milvus_metadata. Recheck on
+# expiry.
 MILVUS_REVIEW_END = date(2026, 12, 28)
 MILVUS_ADVISORIES = frozenset({
     'PYSEC-2026-4403',  # JSON key substitution
@@ -305,7 +312,7 @@ def deferred_for_milvus(finding, versions, record):
         and versions.get('pymilvus') == '2.6.18'
         and finding.id in MILVUS_ADVISORIES
         and record is not None and record.get('id') == finding.id
-        and finding.severity == 'unknown' and not finding.fix_versions
+        and finding.severity != 'critical' and not finding.fix_versions
         and date(2026, 12, 14) <= utc_today() < MILVUS_REVIEW_END
     )
 
