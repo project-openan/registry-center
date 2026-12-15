@@ -1260,6 +1260,90 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
   | 500 | 获取失败，服务内部错误。 |
   | 503 | 签名未启用、签名器不可用或证书加载失败。 |
 
+## 审核卡片
+
+- 典型场景
+
+    管理员对待审核的卡片做出发布或驳回的决定，弃用一张卡片，或把已发布的卡片退回待审核。
+
+- 功能描述
+
+    修改卡片状态并记录审核轨迹。四类操作的规则相同，命令行（`agent approval`、`agent reject`、`agent deprecate`、`agent unpublish`）与接口共用同一套规则。
+
+    | 操作 | 路径末段 | 状态变化 |
+    |------|---------|-------|
+    | 发布 | `publish` | `registered` → `published` |
+    | 驳回 | `reject` | `registered` → `rejected` |
+    | 弃用 | `deprecate` | 待审核、已发布或已驳回 → `deprecated`（终态） |
+    | 下线 | `unpublish` | `published` → `registered` |
+
+- 接口约束
+
+  - `remark`必填，记录为本次审核的原因；缺失返回400。
+  - 当前状态不允许该操作时返回409，例如发布已驳回的卡片，或对已弃用的卡片做任何操作。
+  - 重复当前状态的操作按幂等处理，返回200，不写入状态历史。
+  - 发布前检查卡片完整性，不完整返回422，需先通过修改接口补齐。
+  - 每次操作都写入审计日志、操作日志和卡片的状态历史。操作者优先取已验证的调用方身份，没有身份时取客户端IP。
+  - 已弃用的卡片不能再修改：修改接口对其返回409，需删除后重新注册。
+
+- 调用方法
+
+    POST
+
+- URI
+
+    */rest/v1/registry-center/agent-cards/{organization}/{name}/{action}*
+
+    `{action}`取`publish`、`reject`、`deprecate`或`unpublish`。
+
+- 请求参数
+
+    路径参数与“Agent心跳上报”相同；请求体如下。
+
+    | 参数名称 | 是否必选 | 类型     | 值域         | 默认值 | 描述         |
+    |----------|----------|--------|------------|------|------------|
+    | remark   | 是       | string | 1~1000个字符 | -    | 审核原因。     |
+
+- 请求示例
+
+    ```http
+    POST /rest/v1/registry-center/agent-cards/TestOrg/DemoAgent/publish HTTP/1.1
+    Host: your-domain.com
+    Content-Type: application/json
+
+    {"remark": "能力描述与实测一致，同意发布"}
+    ```
+
+- 响应参数
+
+    | 参数名称        | 类型     | 描述             |
+    |---------------|--------|----------------|
+    | status        | string | 固定为`success`。 |
+    | publishStatus | string | 操作后的卡片状态。 |
+
+- 响应样例
+
+    ```json
+    {
+      "status": "success",
+      "publishStatus": "published"
+    }
+    ```
+
+- 状态码
+
+    | 状态码 | 说明                   |
+    |--------|----------------------|
+    | 200    | 操作成功，或按幂等处理。 |
+    | 400    | 缺少审核备注。            |
+    | 401    | 认证失败。               |
+    | 404    | Agent未注册。            |
+    | 409    | 当前状态不允许该操作。      |
+    | 422    | 卡片不完整，不能发布。      |
+    | 429    | 超过流控限制。            |
+    | 500    | 服务内部错误。            |
+    | 503    | 服务繁忙，或没有权威记录存储。 |
+
 ## Agent心跳上报
 
 - 典型场景

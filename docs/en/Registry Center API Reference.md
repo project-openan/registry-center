@@ -1058,6 +1058,90 @@ Non-empty `agents` items have `{"agentCard": <complete card>, "layer": "OMC"}`. 
   | 500 | Retrieval failed, internal service error. |
   | 503 | Signing is disabled, signer unavailable or certificate loading failed. |
 
+## Review an AgentCard
+
+- Typical scenario
+
+    An administrator approves or rejects a pending card, deprecates a card, or takes a published card back to pending review.
+
+- Function
+
+    Changes the review status of a card and records the review trail. All four actions follow the same rules, and the CLI commands (`agent approval`, `agent reject`, `agent deprecate`, `agent unpublish`) share them with the endpoints.
+
+    | Action | Path suffix | Status change |
+    |--------|-------------|---------------|
+    | Publish | `publish` | `registered` to `published` |
+    | Reject | `reject` | `registered` to `rejected` |
+    | Deprecate | `deprecate` | pending, published or rejected to `deprecated` (terminal) |
+    | Unpublish | `unpublish` | `published` to `registered` |
+
+- Constraints
+
+  - `remark` is required and is recorded as the reason; a missing remark returns 400.
+  - The request returns 409 when the current status does not allow the action, for example publishing a rejected card or applying any action to a deprecated card.
+  - Repeating the current status is an idempotent no-op: it returns 200 and adds no history entry.
+  - Publishing checks that the card is complete; an incomplete card returns 422 until it is updated.
+  - Every action is written to the audit log, the operation log and the status history of the card. The operator is the verified caller identity, or the client address when none is verified.
+  - A deprecated card can no longer be updated: PUT returns 409 for it, so delete it and register it again.
+
+- Method
+
+    POST
+
+- URI
+
+    */rest/v1/registry-center/agent-cards/{organization}/{name}/{action}*
+
+    `{action}` is `publish`, `reject`, `deprecate` or `unpublish`.
+
+- Request parameters
+
+    The path parameters are the same as for "Report Agent Heartbeat"; the body is below.
+
+    | Parameter | Mandatory | Type   | Value Range   | Default | Description |
+    |-----------|-----------|--------|---------------|---------|-------------|
+    | remark    | Yes       | string | 1 to 1000 characters | - | Review reason. |
+
+- Example request
+
+    ```http
+    POST /rest/v1/registry-center/agent-cards/TestOrg/DemoAgent/publish HTTP/1.1
+    Host: your-domain.com
+    Content-Type: application/json
+
+    {"remark": "Capabilities match the test results, approved"}
+    ```
+
+- Response parameters
+
+    | Parameter      | Type   | Description |
+    |----------------|--------|-------------|
+    | status         | string | Always `success`. |
+    | publishStatus  | string | Status of the card after the action. |
+
+- Example response
+
+    ```json
+    {
+      "status": "success",
+      "publishStatus": "published"
+    }
+    ```
+
+- Status codes
+
+    | Status code | Description |
+    |-------------|-------------|
+    | 200 | Action applied, or treated as an idempotent no-op. |
+    | 400 | The review remark is missing. |
+    | 401 | Authentication failed. |
+    | 404 | The agent is not registered. |
+    | 409 | The current status does not allow the action. |
+    | 422 | The card is incomplete and cannot be published. |
+    | 429 | Rate limit exceeded. |
+    | 500 | Internal server error. |
+    | 503 | Server busy, or no authoritative record store. |
+
 ## Report Agent Heartbeat
 
 - Typical Scenario

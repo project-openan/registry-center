@@ -28,7 +28,6 @@ import asyncio
 import inspect
 import json
 import time
-from datetime import datetime, timezone
 from functools import partial
 import pathlib
 from typing import Optional, Tuple, Any, Dict
@@ -57,15 +56,13 @@ from agent_registry.config import (
 )
 from contextlib import asynccontextmanager
 
-from agent_registry.core import RegistryCore, make_agent_key, DISCOVERABLE_STATUS
+from agent_registry.core import DISCOVERABLE_STATUS, RegistryCore, TerminalCardError, make_agent_key
 from agent_registry.status import (
     can_transition,
     is_discoverable_status,
     normalize_status,
     is_known_status,
     PENDING_STATUS as STATUS_PENDING,
-    REJECTED_STATUS as STATUS_REJECTED,
-    DEPRECATED_STATUS as STATUS_DEPRECATED,
 )
 from agent_registry.errors import (
     AuthoritativeStoreUnavailable,
@@ -81,7 +78,6 @@ from agent_registry.broadcast.subscriptions import Subscription
 from agent_registry.health import get_health_service, initialize_health_service
 from agent_registry.health.state import HealthStatus
 from agent_registry.model.validated_agentcard import (
-    incomplete_card_reason,
     is_hidden_as_incomplete,
     validate_agent_card,
 )
@@ -96,6 +92,16 @@ from agent_registry.model.agent_layer import (
 from agent_registry.persistence.milvus_layer_migration import LayerMigrationRequiredError
 from agent_registry.request_validation import card_batch, parse_card, semantic_query
 from agent_registry.registry_instance import get_registry, initialize_registry
+from agent_registry.review import (
+    INCOMPLETE_CARD,
+    INVALID_TRANSITION,
+    NOT_FOUND,
+    REMARK_REQUIRED,
+    UPDATE_FAILED,
+    ReviewError,
+    append_operation_log,
+    apply_review_action,
+)
 from agent_registry.middleware import ConnectionLimitMiddleware, TimeoutMiddleware
 from agent_registry.signature.agent_card_signature_validator import AgentCardSignatureValidator
 from agent_registry.signature.jwk_fetcher import JWKFetcher
@@ -365,20 +371,8 @@ def _operation_log_path() -> str:
 
 
 def _append_operation_log(action: str, operator: str, detail: Dict[str, Any]) -> None:
-    entry = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        "action": action,
-        "operator": operator,
-        **detail,
-    }
-    try:
-        log_path = _operation_log_path()
-        pathlib.Path(log_path).parent.mkdir(parents=True, exist_ok=True)
-        with open(log_path, 'a', encoding='utf-8') as f:
-            f.write(json.dumps(entry, ensure_ascii=False) + '\n')
-        logger.info(f"Operation log recorded: {action} {detail} by {operator}")
-    except Exception as exc:
-        logger.error(f"Failed to write operation log: {exc}")
+    """Append one review action to the trail next to the card data file."""
+    append_operation_log(_operation_log_path(), action, operator, detail)
 
 
 def _read_operation_logs(limit: int = 500) -> list:
@@ -925,6 +919,11 @@ async def _perform_update(
         details["message"] = str(e)
         await _audit_failure(OperationName.UPDATE_AGENT, details, client_ip, caller)
         raise CustomHTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e)) from e
+    except TerminalCardError as e:
+        details["message"] = str(e)
+        await _audit_failure(OperationName.UPDATE_AGENT, details, client_ip, caller)
+        logger.error(f"Update agent refused: name={name}, org={organization}, reason={e}")
+        raise CustomHTTPException(status.HTTP_409_CONFLICT, str(e)) from e
     except ValueError as e:
         details["message"] = str(e)
         await _audit_failure(OperationName.UPDATE_AGENT, details, client_ip, caller)
@@ -1200,8 +1199,7 @@ async def publish_agent(
     operation audit log and in the per-card status history.
     """
     return await _apply_review_transition(
-        request, name, organization, target_status='published',
-        action='publish_review', registry=registry)
+        request, name, organization, action='publish', registry=registry)
 
 
 @app.post(
@@ -1225,8 +1223,7 @@ async def reject_agent(
     pending review.
     """
     return await _apply_review_transition(
-        request, name, organization, target_status=STATUS_REJECTED,
-        action='reject_review', registry=registry)
+        request, name, organization, action='reject', registry=registry)
 
 
 @app.post(
@@ -1249,81 +1246,76 @@ async def deprecate_agent(
     endpoint.
     """
     return await _apply_review_transition(
-        request, name, organization, target_status=STATUS_DEPRECATED,
-        action='deprecate_review', registry=registry)
+        request, name, organization, action='deprecate', registry=registry)
 
 
-def _require_publishable(registry: RegistryCore, name: str, organization: str) -> None:
-    """422 when a card about to become discoverable lacks fields consumers need.
-
-    Registration and update reject such cards (#105), but a card stored before
-    that check, for example one still pending review, has to be completed with
-    PUT before it can be published.
+@app.post(
+    "/rest/v1/registry-center/agent-cards/{organization}/{name}/unpublish",
+    response_model=None,
+    summary="Take a published agent back to pending review (requires review remark)",
+)
+async def unpublish_agent(
+        request: Request,
+        name: str = Path(..., description="Agent name"),
+        organization: str = Path(..., description="Agent organization"),
+        registry: RegistryCore = Depends(get_registry),
+        _: Any = Depends(RateLimiter('update')),
+):
     """
-    card = registry.find_by_key(name, organization)
-    reason = incomplete_card_reason(card) if card is not None else None
-    if reason is not None:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                            detail=f"The agent card cannot be published until it is updated: {reason}")
+    Unpublish an agent: transition it from 'published' back to 'registered'.
+    The card leaves every discovery surface until it is approved again. Use
+    it instead of deprecate when the card should come back after a change.
+    """
+    return await _apply_review_transition(
+        request, name, organization, action='unpublish', registry=registry)
+
+
+# HTTP status for each refusal of the shared review rules.
+_REVIEW_HTTP_STATUS = {
+    REMARK_REQUIRED: status.HTTP_400_BAD_REQUEST,
+    NOT_FOUND: status.HTTP_404_NOT_FOUND,
+    INVALID_TRANSITION: status.HTTP_409_CONFLICT,
+    INCOMPLETE_CARD: status.HTTP_422_UNPROCESSABLE_CONTENT,
+    UPDATE_FAILED: status.HTTP_500_INTERNAL_SERVER_ERROR,
+}
 
 
 async def _apply_review_transition(
         request: Request,
         name: str,
         organization: str,
-        target_status: str,
         action: str,
         registry: RegistryCore,
 ):
-    """Shared approve/reject/deprecate flow: mandatory remark, transition,
-    operation-log entry.
+    """Shared entry of the main port for publish, reject, deprecate and unpublish.
 
-    The remark is the recorded reason for the state change — every
-    approver-driven transition must carry one. Illegal transitions surface
-    as 409 (e.g. approving a rejected card, or any move touching a
-    deprecated card), missing cards as 404.
+    The rules live in ``agent_registry.review``. This wrapper authenticates,
+    attributes the action to the verified caller (or to the client address
+    when no identity is verified) and maps a refusal to its HTTP status.
     """
     client_ip = request.client.host
-    logger.info(f"{action} request: name={name}, org={organization}, client={client_ip}")
+    logger.info(f"Review action {action} request: name={name}, org={organization}, client={client_ip}")
     authenticate_handle = HandlerRegistry.get_handler(InterfaceType.AUTHENTICATE)
     await authenticate_handle.handle(client_ip, request)
 
-    # Review remark is mandatory — it is the recorded reason for the change.
+    # A body that is not JSON counts as "no remark" rather than as a 500.
     try:
         body = await request.json()
     except Exception:
         body = {}
-    remark = str((body or {}).get('remark') or '').strip()
-    if not remark:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
-                            detail="Review remark is required")
+    identity = _caller_identity(request)
+    operator = identity.owner if identity.verified and identity.owner else client_ip
 
     async with semaphore_guard(update_semaphore):
-        status_before = registry.get_status(name, organization)
-        if status_before is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
-                                detail=f"Agent not found: {organization}/{name}")
-        if (target_status == DISCOVERABLE_STATUS
-                and normalize_status(status_before) != DISCOVERABLE_STATUS
-                and can_transition(status_before, target_status)):
-            _require_publishable(registry, name, organization)
         try:
-            ok = registry.update_status(name, organization, target_status,
-                                        reason=remark, operator=client_ip)
-        except ValueError as exc:
-            raise CustomHTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
-        if not ok:
-            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                                detail="Failed to update agent status")
-        _append_operation_log(action, client_ip, {
-            'agent_name': name,
-            'organization': organization,
-            'from_status': status_before,
-            'to_status': target_status,
-            'remark': remark,
-        })
-        logger.info(f"{action} result: {organization}/{name} -> {target_status}")
-        return {"status": "success", "publishStatus": target_status}
+            result = await apply_review_action(
+                registry, name, organization, action,
+                remark=(body or {}).get('remark'), operator=operator, client_ip=client_ip,
+                audit_handle=audit_handle, operation_log=_operation_log_path())
+        except ReviewError as exc:
+            detail = exc.error if exc.code == UPDATE_FAILED else exc.message
+            raise CustomHTTPException(_REVIEW_HTTP_STATUS[exc.code], detail) from exc
+        return {"status": "success", "publishStatus": result["status"]}
 
 
 @app.get(

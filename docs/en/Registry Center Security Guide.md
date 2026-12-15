@@ -204,7 +204,11 @@ Audit logs are recorded for critical operations and system state changes. The au
 - AgentCard registration
 - AgentCard modification
 - AgentCard deletion
-- AgentCard review
+- AgentCard review (publish)
+- AgentCard rejection
+- AgentCard deprecation
+- AgentCard unpublish
+  (All four review actions are audited whether they start from the API or the CLI. The CLI records the login that ran the command as the operator; the API records the verified caller identity when there is one.)
 - AgentCard tag setting
 - Tag creation
 - Tag modification

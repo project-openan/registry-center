@@ -86,8 +86,8 @@ Agent Name    RAN Energy Saving Agent
 Organization  Huawei
 Tags          tag1, tag2
 
-# Agent approval
-agent-registry> agent approval -o Huawei -n "RAN Energy Saving Agent"
+# Agent approval (the remark is required and recorded as the reason)
+agent-registry> agent approval -o Huawei -n "RAN Energy Saving Agent" -r "Documents complete, approved"
 Approval Result
 ==================================================
 
@@ -96,7 +96,11 @@ Property      Value
 Agent Name    RAN Energy Saving Agent
 Organization  Huawei
 Status        published
-Approved      Yes
+
+# Reject, deprecate and unpublish (take a published card back to pending review) work the same way
+agent-registry> agent reject -o Huawei -n "RAN Energy Saving Agent" -r "Description does not match the test"
+agent-registry> agent deprecate -o Huawei -n "RAN Energy Saving Agent" -r "Replaced by the new version"
+agent-registry> agent unpublish -o Huawei -n "RAN Energy Saving Agent" -r "Needs another review after the change"
 
 # View agent details
 agent-registry> agent get -o Huawei -n "RAN Energy Saving Agent"

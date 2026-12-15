@@ -492,7 +492,7 @@ class TestAdminSurface:
         vector_db.query_by_key.return_value = [{"agent_card": json.dumps(card), "owner": None}]
         handler = ApprovalHandler()
         with pytest.raises(AuthoritativeStoreUnavailable):
-            handler.handle({"agent_name": "TestAgent", "organization": "TestOrg"},
+            handler.handle({"agent_name": "TestAgent", "organization": "TestOrg", "remark": "x"},
                            vector_registry, {"agent_approval_enabled": "true"})
 
     def test_listing_agents_reports_the_missing_store_to_the_cli(self, vector_registry, monkeypatch):
