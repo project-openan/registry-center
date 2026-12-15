@@ -494,7 +494,10 @@ The Registry Center provides a CLI command-line tool for local management of Age
     agent get --agent-name "RAN Energy Saving Agent" --org "Huawei"
 
     # Approve an Agent (requires approval feature to be enabled)
-    agent approval -n "RAN Energy Saving Agent" --org "Huawei"
+    agent approval -n "RAN Energy Saving Agent" --org "Huawei" --remark "Documentation matches the card"
+    agent reject -n "RAN Energy Saving Agent" --org "Huawei" --remark "Description does not match the test"
+    agent deprecate -n "RAN Energy Saving Agent" --org "Huawei" --remark "Replaced by a new version"
+    agent unpublish -n "RAN Energy Saving Agent" --org "Huawei" --remark "Needs another review"
     ```
 
 3. Tag management commands

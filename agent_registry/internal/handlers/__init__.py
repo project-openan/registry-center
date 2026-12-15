@@ -16,7 +16,9 @@
 #    under the License.
 
 from agent_registry.internal.handlers.base_handler import BaseUDSHandler
-from agent_registry.internal.handlers.approval_handler import ApprovalHandler
+from agent_registry.internal.handlers.review_handler import (
+    ApprovalHandler, DeprecateHandler, RejectHandler, UnpublishHandler
+)
 from agent_registry.internal.handlers.set_tags_handler import SetTagsHandler
 from agent_registry.internal.handlers.tag_handler import (
     TagCreateHandler, TagGetHandler, TagUpdateHandler, TagDeleteHandler, TagListHandler
@@ -25,6 +27,7 @@ from agent_registry.internal.handlers.tag_handler import (
 __all__ = [
     'BaseUDSHandler',
     'ApprovalHandler',
+    'RejectHandler', 'DeprecateHandler', 'UnpublishHandler',
     'SetTagsHandler',
     'TagCreateHandler', 'TagDeleteHandler', 'TagUpdateHandler',
     'TagGetHandler', 'TagListHandler',

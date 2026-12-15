@@ -19,6 +19,9 @@ from enum import Enum
 
 class Action(str, Enum):
     APPROVAL = "approval"
+    REJECT = "reject"
+    DEPRECATE = "deprecate"
+    UNPUBLISH = "unpublish"
     GET_AGENT = "get_agent"
     LIST_AGENTS = "list_agents"
     

@@ -26,6 +26,7 @@ Note: UDS (Unix Domain Socket) is only supported on Linux. Windows is not suppor
 
 import json
 import socket
+import getpass
 from typing import Dict, Any, Optional, List
 
 from loguru import logger
@@ -144,12 +145,28 @@ class UDSClient:
         finally:
             client_socket.close()
 
-    def approval_agent(self, agent_name: str, organization: str) -> Dict[str, Any]:
-        """Approve registered agent"""
-        return self.send_request("approval", {
+    def review_action(self, action: str, agent_name: str, organization: str, remark: str,
+                      user_name: Optional[str] = None) -> Dict[str, Any]:
+        """Send a review action.
+
+        Args:
+            action: publish, reject, deprecate or unpublish
+            agent_name: Agent name
+            organization: Organization name
+            remark: Review reason; the service refuses an empty one
+            user_name: Operator recorded with the action; defaults to the login running the CLI
+        """
+        return self.send_request('approval' if action == 'publish' else action, {
             "agent_name": agent_name,
-            "organization": organization
+            "organization": organization,
+            "remark": remark,
+            "user_name": user_name or getpass.getuser(),
         })
+
+    def approval_agent(self, agent_name: str, organization: str, remark: str,
+                       user_name: Optional[str] = None) -> Dict[str, Any]:
+        """Approve a registered agent (review action ``publish``)."""
+        return self.review_action("publish", agent_name, organization, remark, user_name)
 
     def get_agent(self, agent_name: str, organization: str) -> Dict[str, Any]:
         """Get single agent metadata (agent_name, organization, status, tag)"""

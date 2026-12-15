@@ -18,7 +18,7 @@ const mocks = {
         export const setCards = value => { cards = value };
         export const getAgentCardsManage = async () => ({ agentCards: cards });
         export const getAgentsHealth = async () => ({});
-        export const publishAgentCard = (...args) => {
+        export const reviewAgentCard = (...args) => {
             calls.push(args);
             return new Promise(resolve => { finishPublish = resolve });
         };
@@ -145,7 +145,7 @@ test('publishing one organization leaves its namesake enabled and preserves API 
     assert.ok(buttons(root, 'registry.action_publishing').every(button => button.props.disabled))
     assert.equal(buttons(south, 'registry.action_publish').length, 1, 'the other organization must not look busy')
     assert.equal(buttons(south, 'registry.action_publish')[0].props.disabled, false)
-    assert.deepEqual(registry.calls, [['North', 'Shared', 'approved', 'injected-api']])
+    assert.deepEqual(registry.calls, [['North', 'Shared', 'publish', 'approved', 'injected-api']])
     await act(async () => { registry.finishPublish(); await pending })
     assert.equal(buttons(rowFor(root, 'North'), 'registry.action_publish')[0].props.disabled, false)
     await act(async () => buttons(rowFor(root, 'South'), 'registry.review_trail_btn')[0].props.onClick())

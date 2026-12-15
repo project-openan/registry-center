@@ -224,6 +224,34 @@ so an operator can complete it with PUT, which makes it discoverable again, or
 remove it with DELETE. The registry logs one warning per hidden card and process,
 naming the card and the missing field.
 
+## Unified review actions
+
+Publish, reject, deprecate and the new unpublish action now follow one set of rules, whether they
+start from the REST API or from the CLI:
+
+- **The review remark is required.** `agent approval` takes a `--remark` argument and refuses to run
+  without one. The former default reason `approved via CLI` no longer exists, so scripts that relied
+  on it need to pass a remark.
+- **New unpublish action.** `POST /rest/v1/registry-center/agent-cards/{organization}/{name}/unpublish`
+  and `agent unpublish` take a published card back to pending review, for a card that must be
+  reviewed again after a change. Deprecate remains terminal.
+- **Reject and deprecate on the CLI.** `agent reject` and `agent deprecate` behave like the endpoints
+  of the same name.
+- **Review actions no longer depend on `agent_approval_enabled`.** The switch only decides whether a
+  new card starts pending; a deployment with approval switched off can still reject, deprecate or
+  unpublish existing cards. `agent approval` used to fail while the switch was off.
+- **The operator is traceable.** The CLI records the login that ran the command in the status
+  history, the operation log and the audit log instead of a fixed `admin`. The API records the
+  verified caller identity, or the client address when none is verified.
+- **Review actions started from the API are audited.** Only CLI approvals used to reach the audit
+  log; publish, reject and deprecate over the API only wrote the operation log.
+- **A deprecated card cannot be updated.** PUT returns 409 for a `deprecated` card; delete it and
+  register the card again.
+
+An action that the current status does not allow, such as publishing a rejected card, is refused with
+409 over the API and with an error on the CLI. Repeating the current status, such as publishing an
+already published card, is an idempotent no-op and adds no history entry.
+
 ## Runtime dependency versions
 
 The minimum versions of four runtime dependencies were raised to clear known

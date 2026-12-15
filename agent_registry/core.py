@@ -52,6 +52,15 @@ from common.vector_db.vector_db_client.config.vector_db_client_registry import g
 from common.vector_db.vector_db_client.config.vector_db_config import VectorDBType, get_vectordb_config_by_type
 
 
+class TerminalCardError(ValueError):
+    """An operation would change a record that is kept in a terminal state."""
+
+
+_TERMINAL_CARD_MESSAGE = (
+    "Agent '{name}' is deprecated (terminal state) and cannot be updated; "
+    'register it again as a new card')
+
+
 def make_agent_key(name: str, organization: str) -> Tuple[str, str]:
     """Create a normalized key for indexing."""
     return name.strip(), organization.strip()
@@ -457,6 +466,10 @@ class RegistryCore:
                 return result
             with self._atomic_write():
                 previous_status = self._stored_status(name, organization)
+                if normalize_status(previous_status) == DEPRECATED_STATUS:
+                    # A deprecated card is terminal: it stays as recorded for
+                    # audit, and a corrected version is registered as a new card.
+                    raise TerminalCardError(_TERMINAL_CARD_MESSAGE.format(name=name))
                 visible = is_discoverable_status(previous_status)
                 if layer is LAYER_UNSET:
                     result = self.storage.update(

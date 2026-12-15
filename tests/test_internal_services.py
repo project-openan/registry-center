@@ -27,6 +27,7 @@ Covers the UDS/TCP internal service layers without starting the real app:
   handlers with a fake registry
 """
 
+import getpass
 import json
 import socket
 import threading
@@ -125,9 +126,11 @@ def _install_handler(interface_type, handler):
 
 
 @pytest.fixture
-def audit_recorder():
+def audit_recorder(monkeypatch, tmp_path):
     recorder = _AuditRecorder()
     restore = _install_handler(InterfaceType.AUDIT, recorder)
+    monkeypatch.setattr('agent_registry.internal.handlers.review_handler.operation_log_path',
+                        lambda: str(tmp_path / 'operation_log.jsonl'))
     yield recorder
     restore()
 
@@ -289,7 +292,7 @@ class TestRegistryCenterInternalService:
         uds_service.config = {"agent_approval_enabled": "true"}
 
         conn = _FakeConn(json.dumps({"action": Action.APPROVAL, "params": {
-            "agent_name": "a1", "organization": "org1"}}).encode("utf-8"))
+            "agent_name": "a1", "organization": "org1", "remark": "x"}}).encode("utf-8"))
         uds_service._handle_request(conn)
 
         response = json.loads(conn.sent.decode("utf-8"))
@@ -448,43 +451,53 @@ class TestApprovalHandler:
         registry.find_by_key.assert_not_called()
         assert audit_recorder.entries[0]["result"] == OperationResult.FAILURE
 
-    def test_approval_disabled_returns_error(self, handler, registry, audit_recorder):
+    def test_approval_does_not_depend_on_the_approval_switch(self, handler, registry, audit_recorder):
+        """The switch only decides whether a new card starts pending."""
+        result = handler.handle({"agent_name": "a1", "organization": "org1", "remark": "checked"},
+                                registry, {"agent_approval_enabled": "false"})
+
+        assert result["success"] is True
+        registry.update_status.assert_called_once_with(
+            "a1", "org1", "published", reason="checked", operator=getpass.getuser())
+
+    def test_missing_remark_is_refused_before_any_lookup(self, handler, registry, audit_recorder):
         result = handler.handle({"agent_name": "a1", "organization": "org1"}, registry, {})
 
         assert result["success"] is False
-        assert result["error"] == "Approval function is disabled"
-        assert "agent_approval_enabled=false" in result["message"]
+        assert result["error"] == "Review remark is required"
         registry.find_by_key.assert_not_called()
+        assert audit_recorder.entries[0]["result"] == OperationResult.FAILURE
 
     def test_agent_not_found(self, handler, registry, audit_recorder):
         registry.find_by_key.return_value = None
 
-        result = handler.handle({"agent_name": "ghost", "organization": "org1"},
+        result = handler.handle({"agent_name": "ghost", "organization": "org1", "remark": "x"},
                                 registry, {"agent_approval_enabled": "true"})
 
         assert result["success"] is False
         assert result["error"] == "Agent not found"
         assert "ghost" in result["message"]
 
-    def test_already_published_rejected(self, handler, registry, audit_recorder):
+    def test_approving_a_published_card_changes_nothing(self, handler, registry, audit_recorder):
+        """Repeating the current status is an idempotent no-op, as on the REST API."""
         registry.get_status.return_value = "published"
 
-        result = handler.handle({"agent_name": "a1", "organization": "org1"},
+        result = handler.handle({"agent_name": "a1", "organization": "org1", "remark": "again"},
                                 registry, {"agent_approval_enabled": "true"})
 
-        assert result["success"] is False
-        assert result["error"] == "Agent already published"
+        assert result["success"] is True
         registry.update_status.assert_not_called()
+        assert audit_recorder.entries[0]["result"] == OperationResult.SUCCESS
 
     def test_deprecated_agent_cannot_be_revived(self, handler, registry, audit_recorder):
-        """Requirement 30: deprecated is terminal — approve must fail closed."""
+        """Requirement 30: deprecated is terminal; every review action fails closed."""
         registry.get_status.return_value = "deprecated"
 
-        result = handler.handle({"agent_name": "a1", "organization": "org1"},
+        result = handler.handle({"agent_name": "a1", "organization": "org1", "remark": "x"},
                                 registry, {"agent_approval_enabled": "true"})
 
         assert result["success"] is False
-        assert result["error"] == "Agent is deprecated"
+        assert result["error"] == "Invalid review transition"
         assert "register it again" in result["message"]
         registry.update_status.assert_not_called()
         assert audit_recorder.entries[0]["result"] == OperationResult.FAILURE
@@ -493,7 +506,7 @@ class TestApprovalHandler:
         """A rejected card must go through resubmission, not a direct approve."""
         registry.get_status.return_value = "rejected"
 
-        result = handler.handle({"agent_name": "a1", "organization": "org1"},
+        result = handler.handle({"agent_name": "a1", "organization": "org1", "remark": "x"},
                                 registry, {"agent_approval_enabled": "true"})
 
         assert result["success"] is False
@@ -508,18 +521,19 @@ class TestApprovalHandler:
         registry.find_by_key.return_value = AgentCard(name="a1", provider={"organization": "org1"},
                                                       capabilities={})
 
-        result = handler.handle({"agent_name": "a1", "organization": "org1"},
+        result = handler.handle({"agent_name": "a1", "organization": "org1", "remark": "x"},
                                 registry, {"agent_approval_enabled": "true"})
 
         assert result["success"] is False
         assert result["error"] == "Incomplete agent card"
-        assert result["message"] == ("Agent 'a1' cannot be published until it is updated: "
+        assert result["message"] == ("The agent card cannot be published until it is updated: "
                                      "At least one supported interface is required.")
         registry.update_status.assert_not_called()
         assert audit_recorder.entries[0]["result"] == OperationResult.FAILURE
 
     def test_success_publishes_agent_and_audits_success(self, handler, registry, audit_recorder):
-        result = handler.handle({"agent_name": "a1", "organization": "org1"},
+        result = handler.handle({"agent_name": "a1", "organization": "org1",
+                                 "remark": "schema reviewed", "user_name": "op_user"},
                                 registry, {"agent_approval_enabled": "true"})
 
         assert result["success"] is True
@@ -527,17 +541,19 @@ class TestApprovalHandler:
         assert result["data"] == {"agent_name": "a1", "organization": "org1",
                                   "status": "published"}
         registry.update_status.assert_called_once_with(
-            "a1", "org1", "published", reason="approved via CLI", operator="admin")
+            "a1", "org1", "published", reason="schema reviewed", operator="op_user")
         assert audit_recorder.entries[0]["result"] == OperationResult.SUCCESS
 
-    def test_user_name_defaults_to_admin_in_audit(self, handler, registry, audit_recorder):
-        handler.handle({"agent_name": "a1", "organization": "org1"},
+    def test_operator_defaults_to_the_service_account(self, handler, registry, audit_recorder):
+        """Without a reported login the action is attributed to the service account."""
+        handler.handle({"agent_name": "a1", "organization": "org1", "remark": "x"},
                        registry, {"agent_approval_enabled": "true"})
 
-        assert audit_recorder.entries[0]["user_name"] == "admin"
+        assert audit_recorder.entries[0]["user_name"] == getpass.getuser()
 
     def test_explicit_user_name_reaches_audit(self, handler, registry, audit_recorder):
-        handler.handle({"agent_name": "a1", "organization": "org1", "user_name": "op_user"},
+        handler.handle({"agent_name": "a1", "organization": "org1", "remark": "x",
+                        "user_name": "op_user"},
                        registry, {"agent_approval_enabled": "true"})
 
         assert audit_recorder.entries[0]["user_name"] == "op_user"
@@ -545,7 +561,7 @@ class TestApprovalHandler:
     def test_update_status_failure_returns_error(self, handler, registry, audit_recorder):
         registry.update_status.side_effect = RuntimeError("db down")
 
-        result = handler.handle({"agent_name": "a1", "organization": "org1"},
+        result = handler.handle({"agent_name": "a1", "organization": "org1", "remark": "x"},
                                 registry, {"agent_approval_enabled": "true"})
 
         assert result["success"] is False
@@ -556,7 +572,7 @@ class TestApprovalHandler:
         """A False return (e.g. no authoritative storage) must not be audited as success."""
         registry.update_status.return_value = False
 
-        result = handler.handle({"agent_name": "a1", "organization": "org1"},
+        result = handler.handle({"agent_name": "a1", "organization": "org1", "remark": "x"},
                                 registry, {"agent_approval_enabled": "true"})
 
         assert result["success"] is False

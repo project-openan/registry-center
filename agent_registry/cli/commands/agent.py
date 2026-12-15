@@ -56,6 +56,9 @@ class AgentCommand(BaseCommand):
     def subcommands(self) -> Dict[str, BaseCommand]:
         return {
             "approval": ApprovalCommand(),
+            "reject": RejectCommand(),
+            "deprecate": DeprecateCommand(),
+            "unpublish": UnpublishCommand(),
             "list": UDSListCommand(),
             "get": UDSGetCommand(),
             "set-tags": SetTagsCommand(),
@@ -191,39 +194,46 @@ class UDSListCommand(BaseCommand):
             return 1
 
 
-class ApprovalCommand(BaseCommand):
-    """Approve registered agent via internal UDS service"""
+class ReviewActionCommand(BaseCommand):
+    """A review action sent through the internal service.
+
+    The remark is required wherever a review can start from, so every command
+    takes one; it is recorded as the reason of the transition.
+    """
+
+    action: str = ''
+    label: str = ''
 
     @property
     def name(self) -> str:
-        return "approval"
+        return 'approval' if self.action == 'publish' else self.action
 
     @property
     def help_text(self) -> str:
-        return "Approve registered agent (requires agent_approval_enabled=true)"
+        return f"{self.label} an agent (the remark is recorded as the reason)"
 
     @property
     def display_config(self) -> Dict:
         return {
-            'table_fields': ['agent_name', 'organization', 'status', 'approved'],
+            'table_fields': ['agent_name', 'organization', 'status'],
             'field_labels': {
                 'agent_name': 'Agent Name',
                 'organization': 'Organization',
                 'status': 'Status',
-                'approved': 'Approved',
             }
         }
 
     def add_arguments(self, parser: ArgumentParser) -> None:
         parser.add_argument("--agent-name", "-n", required=True, help="Agent name")
         parser.add_argument("--org", "-o", required=True, help="Organization name")
+        parser.add_argument("--remark", "-r", required=True, help="Review reason, recorded with the action")
         parser.add_argument("--format", "-f", choices=["text", "json", "table"], default="table")
 
     def execute(self, args: Namespace) -> int:
         output = Output(args.format)
         client = get_uds_client()
 
-        result = client.approval_agent(args.agent_name, args.org)
+        result = client.review_action(self.action, args.agent_name, args.org, args.remark)
 
         if args.format == "json":
             output.print(result)
@@ -231,21 +241,46 @@ class ApprovalCommand(BaseCommand):
 
         if result.get("success"):
             data = result.get("data", {})
-            
             flattened_data = {
                 'agent_name': args.agent_name,
                 'organization': args.org,
-                'status': data.get('status', 'published'),
-                'approved': 'Yes',
+                'status': data.get('status', ''),
             }
-            
-            print(self.format_output(flattened_data, title="Approval Result"))
+            print(self.format_output(flattened_data, title=f"{self.label} Result"))
             return 0
         else:
-            output.error(result.get("error", "Approval failed"))
+            output.error(result.get("error", f"{self.label} failed"))
             if result.get("message"):
                 print(f"  Message: {result['message']}")
             return 1
+
+
+class ApprovalCommand(ReviewActionCommand):
+    """Approve a pending agent: registered -> published."""
+
+    action = 'publish'
+    label = 'Approval'
+
+
+class RejectCommand(ReviewActionCommand):
+    """Reject a pending agent: registered -> rejected."""
+
+    action = 'reject'
+    label = 'Rejection'
+
+
+class DeprecateCommand(ReviewActionCommand):
+    """Deprecate an agent; the status is terminal."""
+
+    action = 'deprecate'
+    label = 'Deprecation'
+
+
+class UnpublishCommand(ReviewActionCommand):
+    """Take a published agent back to pending review: published -> registered."""
+
+    action = 'unpublish'
+    label = 'Unpublish'
 
 
 class SetTagsCommand(BaseCommand):

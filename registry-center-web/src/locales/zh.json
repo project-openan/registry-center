@@ -62,15 +62,28 @@
     "status_deprecated": "已弃用",
     "action_publish": "发布审核",
     "action_publishing": "发布中…",
+    "action_reviewing": "处理中…",
+    "action_reject": "驳回",
+    "action_deprecate": "弃用",
+    "action_unpublish": "下线",
     "action_approved": "已审核",
     "review_title": "审核发布",
+    "review_title_reject": "审核驳回",
+    "review_title_deprecate": "弃用 Agent",
+    "review_title_unpublish": "下线 Agent",
     "col_agent": "Agent",
     "review_remark_label": "审核备注",
     "review_required": "必填",
     "review_remark_placeholder": "请填写审核发布的原因...",
+    "review_remark_placeholder_reject": "请填写驳回该 Agent 的原因...",
+    "review_remark_placeholder_deprecate": "请填写弃用该 Agent 的原因...",
+    "review_remark_placeholder_unpublish": "请填写下线该 Agent 的原因...",
     "review_audit_hint": "本次操作将记录到操作日志",
     "review_cancel": "取消",
     "review_confirm": "确认发布",
+    "review_confirm_reject": "确认驳回",
+    "review_confirm_deprecate": "确认弃用",
+    "review_confirm_unpublish": "确认下线",
     "action_view": "查看"
   },
   "heartbeat": {
@@ -125,7 +138,13 @@
   "toast": {
     "load_failed": "加载 Agent 失败。",
     "publish_success": "审核通过，Agent 已发布",
-    "publish_failed": "发布操作失败"
+    "publish_failed": "发布操作失败",
+    "reject_success": "Agent 已驳回",
+    "reject_failed": "驳回操作失败",
+    "deprecate_success": "Agent 已弃用",
+    "deprecate_failed": "弃用操作失败",
+    "unpublish_success": "Agent 已下线，退回待审核",
+    "unpublish_failed": "下线操作失败"
   },
   "settings": {
     "title": "服务连接",

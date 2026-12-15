@@ -91,7 +91,7 @@ def _install_client(monkeypatch, module, response=None):
     if response is not None:
         for method_name in (
             "create_tag", "get_tag", "update_tag", "delete_tag", "list_tags",
-            "approval_agent", "get_agent", "list_agents", "set_tags",
+            "approval_agent", "review_action", "get_agent", "list_agents", "set_tags",
         ):
             getattr(client, method_name).return_value = response
     monkeypatch.setattr(module, "get_uds_client", lambda: client)
@@ -479,7 +479,8 @@ def test_agent_group_exposes_exact_subcommand_set():
     assert group.name == "agent"
     assert group.help_text == "Agent management commands via internal UDS service"
     subs = group.subcommands
-    assert set(subs) == {"approval", "list", "get", "set-tags"}
+    assert set(subs) == {"approval", "reject", "deprecate", "unpublish",
+                        "list", "get", "set-tags"}
     for key, sub in subs.items():
         assert sub.name == key
     assert group.execute(None) == 0
@@ -662,14 +663,13 @@ def test_agent_approval_success_title_and_status(monkeypatch, capsys):
     })
     command = ApprovalCommand()
 
-    assert command.execute(_parse_args(command, ["-n", "a1", "-o", "org1"])) == 0
+    assert command.execute(_parse_args(command, ["-n", "a1", "-o", "org1", "-r", "checked"])) == 0
 
     out = capsys.readouterr().out
     assert "Approval Result" in out
     assert "a1" in out
     assert "approved" in out
-    assert "Yes" in out
-    client.approval_agent.assert_called_once_with("a1", "org1")
+    client.review_action.assert_called_once_with("publish", "a1", "org1", "checked")
 
 
 def test_agent_approval_failure_text_and_json(monkeypatch, capsys):
@@ -685,12 +685,12 @@ def test_agent_approval_failure_text_and_json(monkeypatch, capsys):
     _install_client(monkeypatch, agent_module, response)
     command = ApprovalCommand()
 
-    assert command.execute(_parse_args(command, ["-n", "a", "-o", "o"])) == 1
+    assert command.execute(_parse_args(command, ["-n", "a", "-o", "o", "-r", "x"])) == 1
     captured = capsys.readouterr()
     assert "[ERROR] Approval failed" in captured.err
     assert "Message: disabled" in captured.out
 
-    assert command.execute(_parse_args(command, ["-n", "a", "-o", "o", "-f", "json"])) == 1
+    assert command.execute(_parse_args(command, ["-n", "a", "-o", "o", "-r", "x", "-f", "json"])) == 1
     assert json.loads(capsys.readouterr().out) == response
 
 
@@ -1029,8 +1029,8 @@ def test_get_uds_client_windows_branch_sets_flag(monkeypatch):
 
 
 @pytest.mark.parametrize("method, call_args, expected_action, expected_params", [
-    ("approval_agent", ("a1", "org1"), "approval",
-     {"agent_name": "a1", "organization": "org1"}),
+    ("approval_agent", ("a1", "org1", "why", "alice"), "approval",
+     {"agent_name": "a1", "organization": "org1", "remark": "why", "user_name": "alice"}),
     ("get_agent", ("a1", "org1"), "get_agent",
      {"agent_name": "a1", "organization": "org1"}),
     ("list_agents", (), "list_agents", {}),

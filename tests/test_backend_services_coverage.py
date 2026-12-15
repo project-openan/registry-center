@@ -608,9 +608,11 @@ def test_uds_client_wrapper_methods_build_exact_requests(fake_socket_env):
 
     client = uds_client_mod.UDSClient()
 
-    client.approval_agent("agent-1", "org-1")
-    assert json.loads(sock.sent.decode()) == {"action": "approval",
-                                              "params": {"agent_name": "agent-1", "organization": "org-1"}}
+    client.approval_agent("agent-1", "org-1", "why", "alice")
+    assert json.loads(sock.sent.decode()) == {
+        "action": "approval",
+        "params": {"agent_name": "agent-1", "organization": "org-1",
+                   "remark": "why", "user_name": "alice"}}
 
     client.set_tags("agent-1", "org-1", ["t1", "t2"])
     assert json.loads(sock.sent.decode()) == {"action": "set_tag",

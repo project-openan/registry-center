@@ -476,10 +476,10 @@ def test_approve_deprecated_is_terminal():
     """
     from agent_registry.internal.handlers.approval_handler import ApprovalHandler
     resp = ApprovalHandler().handle(
-        {"agent_name": "a", "organization": "o", "user_name": "op"},
+        {"agent_name": "a", "organization": "o", "user_name": "op", "remark": "x"},
         _approval_registry("deprecated"), {"agent_approval_enabled": "true"})
     assert resp["success"] is False
-    assert resp["error"] == "Agent is deprecated"
+    assert resp["error"] == "Invalid review transition"
     assert "terminal state" in resp["message"]
 
 
@@ -493,7 +493,7 @@ def test_approve_rejected_requires_resubmit():
     """
     from agent_registry.internal.handlers.approval_handler import ApprovalHandler
     resp = ApprovalHandler().handle(
-        {"agent_name": "a", "organization": "o", "user_name": "op"},
+        {"agent_name": "a", "organization": "o", "user_name": "op", "remark": "x"},
         _approval_registry("rejected"), {"agent_approval_enabled": "true"})
     assert resp["success"] is False
     assert resp["error"] == "Invalid review transition"

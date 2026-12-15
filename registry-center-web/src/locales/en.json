@@ -62,15 +62,28 @@
     "status_deprecated": "Deprecated",
     "action_publish": "Publish Review",
     "action_publishing": "Publishing…",
+    "action_reviewing": "Working…",
+    "action_reject": "Reject",
+    "action_deprecate": "Deprecate",
+    "action_unpublish": "Unpublish",
     "action_approved": "Approved",
     "review_title": "Review & Publish",
+    "review_title_reject": "Review & Reject",
+    "review_title_deprecate": "Deprecate Agent",
+    "review_title_unpublish": "Unpublish Agent",
     "col_agent": "Agent",
     "review_remark_label": "Review Remarks",
     "review_required": "required",
     "review_remark_placeholder": "Enter the reason for approving this agent...",
+    "review_remark_placeholder_reject": "Enter the reason for rejecting this agent...",
+    "review_remark_placeholder_deprecate": "Enter the reason for deprecating this agent...",
+    "review_remark_placeholder_unpublish": "Enter the reason for unpublishing this agent...",
     "review_audit_hint": "This action will be recorded in the operation audit log.",
     "review_cancel": "Cancel",
     "review_confirm": "Confirm & Publish",
+    "review_confirm_reject": "Confirm & Reject",
+    "review_confirm_deprecate": "Confirm & Deprecate",
+    "review_confirm_unpublish": "Confirm & Unpublish",
     "action_view": "View"
   },
   "heartbeat": {
@@ -125,7 +138,13 @@
   "toast": {
     "load_failed": "Failed to load agents.",
     "publish_success": "Agent published",
-    "publish_failed": "Publish failed"
+    "publish_failed": "Publish failed",
+    "reject_success": "Agent rejected",
+    "reject_failed": "Reject failed",
+    "deprecate_success": "Agent deprecated",
+    "deprecate_failed": "Deprecate failed",
+    "unpublish_success": "Agent unpublished and back to pending review",
+    "unpublish_failed": "Unpublish failed"
   },
   "settings": {
     "title": "Server Connection",
