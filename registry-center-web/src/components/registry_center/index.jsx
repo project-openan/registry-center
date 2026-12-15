@@ -47,7 +47,7 @@ import {
     Archive,
     History,
 } from 'lucide-react'
-import { getAgentCardsManage, getAgentsHealth, publishAgentCard } from '@/service/api.js'
+import { getAgentCardsManage, getAgentsHealth, reviewAgentCard } from '@/service/api.js'
 import ReviewTrailModal from './ReviewTrailModal.jsx'
 import { useHealthPolling } from '@/hooks/use_health_polling.js'
 import AgentCard from './agentcard_visualization/index.jsx'
@@ -141,6 +141,66 @@ const StatsBar = ({ agents, isDark }) => {
 }
 
 // ── Table row view ──
+
+// Review actions offered by the registry view. Each one opens the remark
+// dialog; the labels pick the title, the confirm button and the toasts.
+const REVIEW_LABELS = {
+    publish: {
+        title: 'registry.review_title', confirm: 'registry.review_confirm',
+        placeholder: 'registry.review_remark_placeholder',
+        busy: 'registry.action_publishing',
+        success: 'toast.publish_success', failure: 'toast.publish_failed',
+    },
+    reject: {
+        title: 'registry.review_title_reject', confirm: 'registry.review_confirm_reject',
+        placeholder: 'registry.review_remark_placeholder_reject',
+        busy: 'registry.action_reviewing',
+        success: 'toast.reject_success', failure: 'toast.reject_failed',
+    },
+    deprecate: {
+        title: 'registry.review_title_deprecate', confirm: 'registry.review_confirm_deprecate',
+        placeholder: 'registry.review_remark_placeholder_deprecate',
+        busy: 'registry.action_reviewing',
+        success: 'toast.deprecate_success', failure: 'toast.deprecate_failed',
+    },
+    unpublish: {
+        title: 'registry.review_title_unpublish', confirm: 'registry.review_confirm_unpublish',
+        placeholder: 'registry.review_remark_placeholder_unpublish',
+        busy: 'registry.action_reviewing',
+        success: 'toast.unpublish_success', failure: 'toast.unpublish_failed',
+    },
+}
+
+const REVIEW_TONES = {
+    publish: 'bg-blue-600 hover:bg-blue-500 text-white shadow-sm',
+    reject: 'bg-red-600 hover:bg-red-500 text-white shadow-sm',
+    unpublish: 'bg-amber-500 hover:bg-amber-400 text-white shadow-sm',
+    deprecate: 'bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700',
+}
+
+// Which review actions a card offers, by its review status. A deprecated
+// card is terminal and offers none.
+const REVIEW_ACTIONS_FOR = {
+    registered: ['publish', 'reject', 'deprecate'],
+    published: ['unpublish', 'deprecate'],
+    rejected: ['deprecate'],
+    deprecated: [],
+}
+
+function ReviewButton({ action, busy, onClick, t }) {
+    const Icon = { publish: ShieldCheck, reject: XCircle, unpublish: Clock, deprecate: Archive }[action]
+    const label = busy ? REVIEW_LABELS[action].busy : `registry.action_${action}`
+    return (
+        <button
+            disabled={busy}
+            onClick={onClick}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-black disabled:opacity-50 disabled:cursor-wait transition-colors ${REVIEW_TONES[action]}`}
+        >
+            <Icon size={12} />
+            {t(label)}
+        </button>
+    )
+}
 
 const renderTableRow = (agent, setSelectedAgent, setViewMode, themeColor, layerBadge, t, healthOf, openReview, openTrail, publishingKey) => {
     const health = healthOf(agent.id, agent.provider?.organization)
@@ -255,43 +315,21 @@ const renderTableRow = (agent, setSelectedAgent, setViewMode, themeColor, layerB
                         <History size={12} />
                         {t('registry.review_trail_btn')}
                     </button>
-                    {(() => {
-                        const reviewStatus = agent.publishStatus || 'published'
-                        if (reviewStatus === 'published') {
-                            return (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-zinc-300 dark:text-zinc-600 uppercase">
-                                    <CheckCircle2 size={12} />
-                                    {t('registry.action_approved')}
-                                </span>
-                            )
-                        }
-                        if (reviewStatus === 'rejected') {
-                            return (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-red-400 dark:text-red-500/70 uppercase">
-                                    <XCircle size={12} />
-                                    {t('registry.status_rejected')}
-                                </span>
-                            )
-                        }
-                        if (reviewStatus === 'deprecated') {
-                            return (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-zinc-400 dark:text-zinc-600 uppercase">
-                                    <Archive size={12} />
-                                    {t('registry.status_deprecated')}
-                                </span>
-                            )
-                        }
-                        return (
-                            <button
-                                disabled={publishingKey === agent.agentKey}
-                                onClick={() => openReview(agent)}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-black bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-wait text-white shadow-sm transition-colors"
-                            >
-                                <ShieldCheck size={12} />
-                                {publishingKey === agent.agentKey ? t('registry.action_publishing') : t('registry.action_publish')}
-                            </button>
-                        )
-                    })()}
+                    {(agent.publishStatus || 'published') === 'published' && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-zinc-300 dark:text-zinc-600 uppercase">
+                            <CheckCircle2 size={12} />
+                            {t('registry.action_approved')}
+                        </span>
+                    )}
+                    {(REVIEW_ACTIONS_FOR[agent.publishStatus || 'published'] || []).map((action) => (
+                        <ReviewButton
+                            key={action}
+                            action={action}
+                            busy={publishingKey === agent.agentKey}
+                            onClick={() => openReview(agent, action)}
+                            t={t}
+                        />
+                    ))}
                 </div>
             </td>
         </tr>
@@ -396,36 +434,39 @@ const AgentRegistry = ({ isDark, api }) => {
     // ── Publish review: registered (unpublished) -> published ──
     const [publishingKey, setPublishingKey] = useState(null)
     const [reviewTarget, setReviewTarget] = useState(null)
+    const [reviewAction, setReviewAction] = useState('publish')
     const [reviewRemark, setReviewRemark] = useState('')
     const [trailTarget, setTrailTarget] = useState(null)
 
-    const openReview = useCallback((agent) => {
-        setReviewRemark('')
+    const openReview = useCallback((agent, action = 'publish') => {
+        setReviewAction(action)
         setReviewTarget(agent)
     }, [])
 
     const closeReview = useCallback(() => {
         setReviewTarget(null)
         setReviewRemark('')
+        setReviewAction('publish')
     }, [])
 
-    const handlePublish = useCallback(async () => {
+    const handleReview = useCallback(async () => {
         const agent = reviewTarget
         if (!agent) return
         const remark = reviewRemark.trim()
         if (!remark) return
+        const labels = REVIEW_LABELS[reviewAction]
         setPublishingKey(agent.agentKey)
         try {
-            await publishAgentCard(agent.provider?.organization, agent.id, remark, api)
-            showToast('toast.publish_success', 'success')
+            await reviewAgentCard(agent.provider?.organization, agent.id, reviewAction, remark, api)
+            showToast(labels.success, 'success')
             closeReview()
             await fetchData()
         } catch (_e) {
-            showToast('toast.publish_failed', 'error')
+            showToast(labels.failure, 'error')
         } finally {
             setPublishingKey(null)
         }
-    }, [api, reviewTarget, reviewRemark, showToast, closeReview, fetchData])
+    }, [api, reviewTarget, reviewAction, reviewRemark, showToast, closeReview, fetchData])
 
     const filteredAgents = useMemo(() => {
         let result = agents
@@ -952,7 +993,7 @@ const AgentRegistry = ({ isDark, api }) => {
                 document.body,
             )}
 
-            {/* Publish review dialog — requires a review remark (reason) */}
+            {/* Review dialog — publish, reject, deprecate or unpublish; the remark is required */}
             {reviewTarget && createPortal(
                 <div className="fixed inset-0 z-[200] flex items-center justify-center p-6 bg-black/40 dark:bg-black/60 backdrop-blur-sm">
                     <div className="bg-white dark:bg-zinc-950 w-full max-w-lg rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 overflow-hidden">
@@ -962,7 +1003,7 @@ const AgentRegistry = ({ isDark, api }) => {
                                     <ShieldCheck size={16} />
                                 </div>
                                 <h3 className="text-base font-black text-zinc-900 dark:text-white">
-                                    {t('registry.review_title')}
+                                    {t(REVIEW_LABELS[reviewAction].title)}
                                 </h3>
                             </div>
                             <button onClick={closeReview} className="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors">
@@ -990,7 +1031,7 @@ const AgentRegistry = ({ isDark, api }) => {
                                     autoFocus
                                     value={reviewRemark}
                                     onChange={(e) => setReviewRemark(e.target.value)}
-                                    placeholder={t('registry.review_remark_placeholder')}
+                                    placeholder={t(REVIEW_LABELS[reviewAction].placeholder)}
                                     rows={4}
                                     maxLength={500}
                                     className="w-full px-3.5 py-2.5 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl text-sm font-medium text-zinc-900 dark:text-white placeholder-zinc-400 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 outline-none transition-all resize-none"
@@ -1010,11 +1051,11 @@ const AgentRegistry = ({ isDark, api }) => {
                             </button>
                             <button
                                 disabled={!reviewRemark.trim() || publishingKey === reviewTarget.agentKey}
-                                onClick={handlePublish}
+                                onClick={handleReview}
                                 className="px-4 py-2 rounded-xl text-xs font-black bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-md shadow-blue-500/20 transition-colors inline-flex items-center gap-1.5"
                             >
                                 <ShieldCheck size={13} />
-                                {publishingKey === reviewTarget.agentKey ? t('registry.action_publishing') : t('registry.review_confirm')}
+                                {publishingKey === reviewTarget.agentKey ? t(REVIEW_LABELS[reviewAction].busy) : t(REVIEW_LABELS[reviewAction].confirm)}
                             </button>
                         </div>
                     </div>

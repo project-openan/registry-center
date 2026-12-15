@@ -93,14 +93,19 @@ export async function getAgentCardsManage(injectedApi) {
     return client.get(`${REGISTRY_BASE(injectedApi)}/agent-cards/manage`)
 }
 
-// Review/approve an agent: registered (unpublished) -> published.
+// Review an agent card. action is publish, reject, deprecate or unpublish;
 // remark (review reason) is required by the backend and recorded in the
-// operation audit log.
-export async function publishAgentCard(organization, name, remark, injectedApi) {
+// status history, the operation log and the audit log.
+export async function reviewAgentCard(organization, name, action, remark, injectedApi) {
     const encodedOrg = encodeURIComponent(organization)
     const encodedName = encodeURIComponent(name)
     const client = injectedApi || api
-    return client.post(`${REGISTRY_BASE(injectedApi)}/agent-cards/${encodedOrg}/${encodedName}/publish`, { remark })
+    return client.post(`${REGISTRY_BASE(injectedApi)}/agent-cards/${encodedOrg}/${encodedName}/${action}`, { remark })
+}
+
+// Approve a pending card: registered (unpublished) -> published.
+export async function publishAgentCard(organization, name, remark, injectedApi) {
+    return reviewAgentCard(organization, name, 'publish', remark, injectedApi)
 }
 
 // Review state machine trail: current status + newest-first transition

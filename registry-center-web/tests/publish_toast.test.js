@@ -24,7 +24,7 @@ const mocks = {
         export const setPublishFails = value => { publishFails = value };
         export const getAgentCardsManage = async () => ({ agentCards: cards });
         export const getAgentsHealth = async () => ({});
-        export const publishAgentCard = async () => {
+        export const reviewAgentCard = async () => {
             if (publishFails) throw new Error('publish refused');
         };
         export const getAgentReviewStatus = async () => ({ status: 'registered', history: [] });
