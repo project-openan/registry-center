@@ -5,8 +5,9 @@
 
 # Known advisories in the installed Python dependencies (#97). Blocking: the job
 # fails on high, critical or unreviewed unrated advisories. The dated Milvus
-# review in scripts/dependency_audit.py still reports each warning and expires
-# on 2026-12-28 UTC. Daily checks on main catch new advisories between PRs.
+# review in scripts/dependency_audit.py covers the four reviewed orjson
+# advisories up to a high rating, still reports each warning and expires on
+# 2026-12-28 UTC. Daily checks on main catch new advisories between PRs.
 name: Dependency audit
 
 on:
