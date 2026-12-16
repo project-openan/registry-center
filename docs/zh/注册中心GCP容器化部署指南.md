@@ -19,6 +19,8 @@ SPDX-License-Identifier: Apache-2.0
 
 # Registry Center - Google Cloud Platform 容器化部署指南
 
+> 适用于注册中心 v1.2.0（26-winter）。
+
 此脚本仅适用于**开发演示**，不是生产身份隔离部署。未指定 `-DevelopmentOnly` 时，
 会在创建云资源之前退出。演示明确关闭所有者隔离和签名，并要求 Cloud Run IAM 认证
 （禁止匿名访问）。生产请使用 mTLS 或独立配置可靠身份网关，详见
@@ -216,9 +218,12 @@ Invoke-RestMethod -Uri "$serviceUrl/rest/v1/registry-center/agent-cards" `
 **Q: 如何关掉服务？**
 
 ```powershell
-gcloud run services delete registry-center --region=asia-east1
-gcloud sql instances delete registry-center-db
+gcloud run services delete registry-center --region=asia-east1 --project="YOUR_PROJECT_ID"
+gcloud sql instances delete registry-center-db --project="YOUR_PROJECT_ID"
 ```
+
+请显式指定 `--project`，不要依赖 gcloud 的默认项目；如部署时使用了自定义
+`-ServiceName`，请替换命令中的资源名。
 
 **Q: 费用大概多少？**
 

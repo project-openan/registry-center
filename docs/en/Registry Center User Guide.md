@@ -19,6 +19,8 @@ SPDX-License-Identifier: Apache-2.0
 
 # Registry Center User Guide
 
+> Applies to Registry Center v1.2.0 (26-winter).
+
 ## Feature Overview
 
 The Registry Center is a service focused on unified Agent management, supporting users to centrally register and manage Agents from different vendors, enabling controlled access and maintenance of multi-source Agents.
@@ -31,11 +33,11 @@ Applied to unified AgentCard registration and management in multi-vendor, multi-
 
 1. This project provides an Agent registry center module for customer system integration, used to manage AgentCards within the customer's internal system. It offers AgentCard registration, semantic search, and other capabilities, with security features such as TLS communication, log auditing, and access control.
 
-2. This project is only a functional module, not a complete system. The module itself does not provide login authentication, authorization, user management, encryption/decryption, or key management capabilities; these security infrastructure components must be provided by the customer's system. Callback functions have been reserved in the source code for custom implementation.
+2. This project is only a functional module, not a complete system. It is not a complete IAM or user-management system: it provides token/mTLS identity integration, ownership and role enforcement, audit logging, signing, encryption hooks, and storage backends, while the deployment must supply the identity provider, certificates/keys, and databases. Callback functions are reserved in the source code for customized implementations.
 
 ### Design Constraints
 
-1. This project must run on Linux systems and supports IPv4 environments.
+1. Production deployments must run on Linux systems with IPv4 networking; Windows is supported for development and debugging only.
 
 2. It must be deployed as an internal system and cannot be exposed to the public internet or deployed as a cloud service; otherwise, the target system must simultaneously provide a firewall and a web server to implement security capabilities such as authentication and authorization.
 
@@ -55,7 +57,7 @@ CLI client startup example:
 # CLI command client startup and entering the interface
 [user@host registry-center-main]# python -m agent_registry.cli
 
-agent-registry v1.0.2
+agent-registry v1.2.0
 Type 'cmds' for available commands, 'exit' to quit.
 
 agent-registry>...
@@ -235,6 +237,8 @@ agent-registry>
 - **Update Specific AgentCard**: Update the information of a specific AgentCard. See [Registry Center API Reference](./Registry%20Center%20API%20Reference.md#update-specific-agentcard).
 - **Delete Specific AgentCard**: Delete an AgentCard that is no longer in use. See [Registry Center API Reference](./Registry%20Center%20API%20Reference.md#delete-specific-agentcard).
 - **Semantic Search AgentCard**: Search for matching AgentCards based on natural language semantics. See [Registry Center API Reference](./Registry%20Center%20API%20Reference.md#semantic-query-agentcard).
+- **Review AgentCard**: Publish, reject, deprecate, or unpublish a card with a required review remark, and read its review history. See [Review an AgentCard](./Registry%20Center%20API%20Reference.md#review-an-agentcard).
+- **Layer-aware discovery**: Register and query the optional vendor-defined registration layer, including layer-aware semantic search. See [Registration layer and layer-aware discovery](./Registry%20Center%20API%20Reference.md#registration-layer-and-layer-aware-discovery).
 - **Agent Heartbeat Reporting**: Agents periodically report liveness, and the Registry Center maintains health status. See [Registry Center API Reference](./Registry%20Center%20API%20Reference.md#report-agent-heartbeat).
 - **Agent Health Status Query**: Query the health status of heartbeat-monitored Agents. See [Registry Center API Reference](./Registry%20Center%20API%20Reference.md#query-agent-health-status-list).
 - **Change Subscription Management**: Create, query, and delete change broadcast subscriptions. See [Registry Center API Reference](./Registry%20Center%20API%20Reference.md#create-change-subscription).
@@ -254,7 +258,7 @@ agent-registry>
 | ssl_certfile | Service certificate path | etc/ssl/server.cer |
 | ssl_keyfile | Service private key path | etc/ssl/server_key.pem |
 | signature_validation_enabled | Signature verification switch | true |
-| agent_approval_enabled | Approval switch | false |
+| agent_approval_enabled | Initial status of newly registered cards: `registered` when true, `published` when false. Review actions remain available in either mode | false |
 | use_vectordb | Enable vector database (replaces the authoritative store; approval/ownership/tag endpoints and status-announcing mutations then return 503 instead of empty results) | false |
 | startup.strict.storage | Refuse to start when use_vectordb=true leaves the registry without an authoritative record store | false |
 
@@ -324,16 +328,16 @@ appropriately; a request timeout does not mean the remote model stopped work.
 
 | Error Code | Description |
 |------------|-------------|
-| 400 | Parameter validation failed |
-| 401 | Signature verification failed |
-| 403 | Permission denied (owner mismatch) |
-| 404 | Agent not found |
-| 409 | Duplicate registration or quantity limit exceeded |
-| 413 | Request body too large |
-| 414 | URL too long |
-| 422 | Data validation failed (blacklist, field restrictions, etc.) |
+| 400 | Request body or parameter validation failed, or a required review remark is missing |
+| 401 | Caller authentication failed, or AgentCard signature verification failed |
+| 403 | Caller lacks the required role or permission, or an ownership check failed |
+| 404 | Agent or resource not found |
+| 409 | Duplicate registration, agent count limit exceeded, or a review action not allowed from the current status |
+| 413 | Request body exceeds 1 MB |
+| 414 | URL exceeds 1 KB |
+| 422 | Request or AgentCard validation failed (required fields, layer, content safety, or a card incomplete for publishing) |
 | 429 | Too many requests |
-| 503 | Service busy |
+| 503 | Service unavailable (for example, semantic model unavailable, no authoritative store in vector-only mode, or missing identity/signing configuration) |
 | 504 | Request timeout |
 
 ## Data File Description

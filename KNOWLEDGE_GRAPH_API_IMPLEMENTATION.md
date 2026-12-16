@@ -48,59 +48,94 @@ agent_registry/knowledge_graph_api/
 - **DELETE /relationships/{id}** - 删除关系
 
 ### 图操作 (Graph)
-- **GET /graph** - 获取整个图的节点和关系
+- **GET /graph** - 按 `limit`（默认 1000，最大 10000）返回节点和关系片段
 
 ### 批量操作 (Bulk)
 - **POST /bulk/nodes** - 批量创建节点（最多1000个，原子性操作）
-- **POST /bulk/relationships** - 批量创建关系（最多1000个，原子性操作）
+- **POST /bulk/relationships** - 批量创建关系（最多1000个；逐条创建，无跨条目事务，失败可能保留已创建的部分）
 
 ### 导入导出
 - **POST /import** - 导入图数据
 - **GET /export** - 导出图数据（支持按标签或属性过滤）
 
+### 同步操作 (Sync)
+- **GET /sync** - 触发 Agent 到知识图谱的同步
+
 ## 配置
 
 ### 数据库配置
 
-配置项位于 `etc/conf/persistence.conf`，键名前缀为 `neo4j.`（代码按此前缀读取，
-`agent_registry/knowledge_graph_api/router.py`）：
+图库 API 默认关闭；关闭时图接口返回 404。启用方式：
 
-```
-neo4j.uri=bolt://localhost:7687
-neo4j.username=neo4j
-neo4j.password=password
-```
+1. 在 `etc/conf/server.conf` 设置 `knowledge_graph.enabled=true`（或使用环境变量
+   `REGISTRY_KNOWLEDGE_GRAPH_ENABLED=true`）。
+2. 从 `etc/conf/db/neo4j.json.template` 复制 `etc/conf/db/neo4j.json`，配置
+   `uri`、`user` 和 `password_env`：
 
-三项均未配置时使用上述默认值。生产环境请通过环境变量注入密码
-（`persistence.conf` 支持 `${VAR:default}` 形式），不要把口令写进配置文件。
+   ```json
+   {
+     "uri": "bolt://127.0.0.1:7687",
+     "user": "neo4j",
+     "password_env": "NEO4J_PASSWORD"
+   }
+   ```
+
+密码通过 `password_env` 指定的环境变量或仓库根目录 `.env` 注入，不写入配置文件。
+图库接口还要求调用方具备图操作权限。主端口默认 AUTHENTICATE 处理器返回匿名主体，
+因此通常需要把已验证身份（证书 CN 或 token 身份）列入
+`knowledge_graph.allowed.owners`；自定义 AUTHENTICATE 处理器若返回带
+`knowledge_graph:read`/`knowledge_graph:write` scope 的 Principal，也可按 scope
+授权。主端口 Token 模式下还需 `nms_oss` 角色。默认匿名认证没有图库权限。
 
 ### 启动数据库服务
+仅用于本地调试；不要把 7474/7687 发布到非回环地址。密码从环境变量读取，
+不要写成固定口令。
 ```bash
+read -rsp "Neo4j password: " NEO4J_PASSWORD; echo
 docker run -it --rm --name graph-db-server \
-  --publish=7474:7474 --publish=7687:7687 \
-  --env NEO4J_AUTH=neo4j/password \
+  --publish=127.0.0.1:7474:7474 --publish=127.0.0.1:7687:7687 \
+  --env NEO4J_AUTH="neo4j/$NEO4J_PASSWORD" \
   neo4j:2026.05.0
 ```
 
 ## 使用示例
 
+以下示例使用源码默认的 HTTPS 端口 5000，并按实际认证模式取用参数：
+
+- **默认证书模式**：使用有效客户端证书，并将证书 CN 列入 `knowledge_graph.allowed.owners`；该模式下 `Authorization` 不参与授权。
+- **Token 模式**：凭据需映射到 `nms_oss` 角色，并将已认证 token 身份列入 `knowledge_graph.allowed.owners`（默认主端口 AUTHENTICATE 处理器不返回 scope）。
+- **自定义 AUTHENTICATE 处理器**：返回带 `knowledge_graph:read`/`knowledge_graph:write` scope 的 Principal 时，可按 scope 授权。
+
+若 `verify_client=true`（默认），还需客户端证书和私钥；若部署关闭了 HTTPS
+或修改了端口，请替换 URL 和 TLS 参数。示例同时列出 `Authorization` 与证书参数，
+按所选模式保留需要的部分；节点 ID 为占位符。
+
 ### 创建节点
 ```bash
-curl -X POST http://localhost:8080/rest/v1/registry-center/knowledge-graph/nodes \
+curl --cacert etc/ssl/trust.cer \
+  --cert etc/ssl/demo-client.cer --key etc/ssl/demo-client.key \
+  -H "Authorization: Bearer ${TOKEN}" \
+  -X POST https://127.0.0.1:5000/rest/v1/registry-center/knowledge-graph/nodes \
   -H "Content-Type: application/json" \
   -d '{"labels": ["Person"], "properties": {"name": "张三", "age": 30}}'
 ```
 
 ### 创建关系
 ```bash
-curl -X POST http://localhost:8080/rest/v1/registry-center/knowledge-graph/relationships \
+curl --cacert etc/ssl/trust.cer \
+  --cert etc/ssl/demo-client.cer --key etc/ssl/demo-client.key \
+  -H "Authorization: Bearer ${TOKEN}" \
+  -X POST https://127.0.0.1:5000/rest/v1/registry-center/knowledge-graph/relationships \
   -H "Content-Type: application/json" \
   -d '{"type": "KNOWS", "startNodeId": "node-1-id", "endNodeId": "node-2-id", "properties": {"since": 2020}}'
 ```
 
 ### 批量创建节点
 ```bash
-curl -X POST http://localhost:8080/rest/v1/registry-center/knowledge-graph/bulk/nodes \
+curl --cacert etc/ssl/trust.cer \
+  --cert etc/ssl/demo-client.cer --key etc/ssl/demo-client.key \
+  -H "Authorization: Bearer ${TOKEN}" \
+  -X POST https://127.0.0.1:5000/rest/v1/registry-center/knowledge-graph/bulk/nodes \
   -H "Content-Type: application/json" \
   -d '{
     "nodes": [
@@ -117,13 +152,12 @@ curl -X POST http://localhost:8080/rest/v1/registry-center/knowledge-graph/bulk/
 python -m pytest tests/test_knowledge_graph_api.py -v
 ```
 
-### 测试结果
-- 18个单元测试，覆盖所有15个API端点
-- 验证数据正确写入数据库
-- 验证异常处理正确
+### 测试文件
+测试位于 `tests/test_knowledge_graph_api.py`，覆盖节点、关系、图、批量、导入导出
+和同步接口。运行命令见[运行测试](#运行测试)。
 
 ## OpenAPI规范
 
 文件：`knowledge-graph-openapi.yaml`
 
-包含完整的API路径、参数和响应定义（共15个端点）。
+文件中的路径是历史手工子集；接口以运行时 FastAPI 路由和本文件的 API 端点清单为准。

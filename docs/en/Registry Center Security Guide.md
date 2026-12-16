@@ -19,6 +19,8 @@ SPDX-License-Identifier: Apache-2.0
 
 # Registry Center Security Guide
 
+> Applies to Registry Center v1.2.0 (26-winter).
+
 ### Transport, Caller Identity and Permissions
 
 HTTP/HTTPS, incoming client certificates, caller Token authentication, owner authorization and
@@ -26,7 +28,7 @@ AgentCard JWS signatures are independent. Disabling peer-certificate verificatio
 
 | Listener | Caller identity | Operation boundary |
 | --- | --- | --- |
-| Main `/rest/v1/registry-center/*` | `owner.identity.mode=token`: Bearer validated by the configured `integration.auth.*` provider | Ordinary roles discover public cards; `vendor_agent` additionally writes/heartbeats its own cards; `nms_oss` has administrative access. Existing owner guards still apply. |
+| Main `/rest/v1/registry-center/*` | `owner.identity.mode=token`: Bearer validated by the configured `integration.auth.*` provider | Ordinary roles discover public cards; `vendor_agent` can write/heartbeat cards permitted by the owner guard; with `owner.isolation.enabled=false` it can modify any matching card. `nms_oss` has administrative access. |
 | Main, certificate/proxy identity | Existing certificate or trusted proxy identity policy | Certificate identity requires HTTPS with client verification; only trust explicitly configured proxies. |
 | Integration `/integration/*` | Independently configured Token/mTLS provider | Role/operation-specific policy; this is not the main API port. Token acquisition is available only when the integration API/provider supports it. |
 
@@ -138,6 +140,10 @@ Configuration takes effect after restart<br>
 
 Provides an authentication callback function for on-demand custom implementation, with no default authentication mechanism. For custom implementation, refer to the [Registry Center Development Guide "Custom Handler Usage" section](./Registry%20Center%20Development%20Guide.md#custom-handler-usage).
 
+### Administrative operations and roles
+
+The default AUTHENTICATE handler returns an anonymous principal and does not deny requests. Owner isolation covers card writes and heartbeats, not review actions, subscriptions or other administrative routes. In `owner.identity.mode=token`, the main port additionally restricts management, review, subscription, operation-log and health-monitoring operations to the `nms_oss` role; ordinary roles can discover published cards and `vendor_agent` can write/heartbeat cards permitted by the owner guard (any matching card when isolation is disabled). In certificate or trusted-proxy mode these routes are protected only by the configured AUTHENTICATE handler, so configure a custom authorization handler or use token mode before exposing them. On the integration listener, subscription create/list accept `nms_oss` or `partner_service`, subscription delete requires `nms_oss`, and review routes are not exposed. The role mapping is configured by `integration.auth.scope_role.registry.*`.
+
 ### AgentCard Operation Isolation
 
 Set `owner.isolation.enabled=true` to enforce ownership. In the default
@@ -148,11 +154,14 @@ TLS connection's verified peer certificate. A client-supplied
 peer belongs to `owner.trusted.proxy.ips`; the proxy must strip external identity
 headers, and the application port must only be reachable through that proxy.
 
-Registration requires a verified identity in `owner.validation.mode=strict`
-(the default); `relaxed` keeps the pre-existing behaviour of accepting an
-anonymous registration, which produces a card with no owner. In other words,
-`relaxed` does not require an identity, so keep `strict` (or accept ownerless
-cards deliberately) when isolation is enabled. Updates/deletes require the same
+Registration requires a verified identity in `owner.validation.mode=strict`.
+The code fallback is `owner.isolation.enabled=false` and
+`owner.validation.mode=strict`; the shipped `etc/conf/server.conf.example` and
+the container image use `owner.isolation.enabled=true` with
+`owner.validation.mode=relaxed`. `relaxed` keeps the pre-existing behaviour of
+accepting an anonymous registration, which produces a card with no owner; it
+does not require an identity, so set `strict` (or accept ownerless cards
+deliberately) for a production isolation deployment. Updates/deletes require the same
 identity as the stored owner; missing/invalid identity returns 401, ownership
 mismatch returns 403, and legacy cards with no owner require administrative
 assignment before isolated writes are permitted. Heartbeat reporting is covered by
@@ -170,7 +179,7 @@ policy. See the [upgrade notes](./Registry%20Center%20Upgrade%20Notes.md).
 An isolation configuration that cannot verify callers still lets the service start
 (it logs a warning and rejects ownership writes with 401). Set
 `startup.strict.identity=true` to fail closed instead: startup aborts before any
-port is bound when `verify_client=false` in `certificate` mode,
+port is bound when `enable_https=false` or `verify_client=false` in `certificate` mode,
 `owner.trusted.proxy.ips` is empty in `trusted_proxy` mode, or the mode is `none`.
 ```properties
 # server.conf configuration file
@@ -198,9 +207,7 @@ startup.strict.identity=false
 ## Audit Logging
 
 Audit logs are recorded for critical operations and system state changes. The auditable critical operations are:<br>
-- Registry Center initialization configuration
 - Registry Center service start
-- Registry Center service stop
 - AgentCard registration
 - AgentCard modification
 - AgentCard deletion
@@ -214,7 +221,7 @@ Audit logs are recorded for critical operations and system state changes. The au
 - Tag modification
 - Tag deletion
 
-READ operations on the main port (card list/search `query`, get one card and `retrieve` semantic search) are audited only when `audit.read_operations=true` is set in `etc/conf/server.properties`; the default is `false`, so main-port reads are not audited and high-frequency query traffic stays out of the audit log. The integration port always audits its reads, regardless of this key.<br>
+Main-port READ operations audited when `audit.read_operations=true` is set in `etc/conf/server.properties`: card list/query, get one card, semantic search, review-status, and layer-aware queries. The default is `false`. Health list/history/stream, management list, `/changes`, subscription listing and `/operation-logs` are not audited even when the switch is on; initialization configuration and service stop are also not audited. The integration port always audits its reads, regardless of this key.<br>
 
 Six key elements of critical operations are recorded: time, client IP, user name, operation name, operation target, and operation result.<br>
 
@@ -339,7 +346,7 @@ The file content is in standard JWKS format, with an example as follows:<br>
 }
 ```
 
-Alternatively, it can be carried in the jku field of the signature's protected field. The Registry Center will automatically call the interface via the GET method to query the signature public key for verification. Public keys obtained in this way are not cached.<br>
+Alternatively, it can be carried in the jku field of the signature's protected field. The Registry Center will automatically call the interface via the GET method to query the signature public key for verification. `jku` lookup is **disabled by default**: it works only when `jwk_allowlist` (or `REGISTRY_JWK_ALLOWLIST`) lists the exact `jku` hostname, only HTTPS URLs are fetched, redirects are disabled, and public keys obtained this way are not cached across validations. With an empty allowlist, only backend JWK files are used and `jku` signatures fail verification.<br>
 
 This integrity validation feature is enabled by default and can be disabled.<br>
 Disabling method:<br>
@@ -355,7 +362,9 @@ Signature validation disabled
 
 ### Providing Registry Center Signature
 
-When `registry.sign.enabled=true` (default), the registry adds a standard JWS signature alongside
+The shipped `etc/conf/server.conf.example` and the init wizard default
+`registry.sign.enabled` to `true`; the code fallback is `false` when the key is
+absent. When signing is enabled, the registry adds a standard JWS signature alongside
 the original card signatures. Required signing material is separate from TLS identity:
 
 ```ini
@@ -370,9 +379,12 @@ For an unencrypted private key, an empty setting/file is normalized to no passwo
 Use a matching PEM certificate/private key with supported signing algorithms; do not require
 TLS `serverAuth` or reuse the HTTPS server key. Protect signing material with service-account permissions.
 
-Missing/invalid material rejects startup while signing is enabled. If signing becomes unavailable at
-runtime, affected requests fail with 503; cards are not silently emitted unsigned.
-Disabling `registry.sign.enabled` is an explicit operator choice, not automatic degradation.
+With signing enabled, unset required paths or a present-but-invalid material set
+reject startup or make the signer return 503. If a configured material file is missing, the current
+implementation logs a warning, starts with signing disabled, and emits cards with
+`registrySigned: false`. This is not a fail-closed path: provision all signing
+material before startup and do not rely on startup failure to detect missing files.
+Disabling `registry.sign.enabled` is an explicit operator choice.
 
 For development only: `python -m generate_selfsign_cert etc/sign_cert dataSigning` generates
 `sign.cer`, encrypted `sign_key.pem` and `cert_pwd`. Production material comes from managed PKI.
@@ -392,13 +404,11 @@ python -m agent_registry.init
 Enable agent approval (y/n, default: false): y
 Approval function enabled
 ```
-The modification takes effect after restart. If there are agents pending review, the agents must be approved or deleted before the review feature can be disabled.<br>
+The modification takes effect after restart.<br>
 
-Agent states include registered and published. In the AgentCard query and semantic search interfaces, only AgentCards in the published state can be queried.<br>
-When this feature is not enabled, registered Agents are in the published state by default.<br>
-When the review feature is enabled, registered Agents are in the registered state by default, and administrators can query all agent information (including agents whose state is not published) via the CLI command line.<br>
-Administrators can further query AgentCards in the registered state via the CLI command line for manual review.<br>
-After the administrator approves the agent, they can execute the CLI command to approve the agent, and the agent's state will change to published.<br>
+Agent states include `registered` (pending review), `published`, `rejected`, and `deprecated` (terminal). Only `published` cards are discoverable. When the review feature is not enabled, new cards are `published`; when it is enabled, new cards start as `registered`.<br>
+Authorized callers can publish, reject, deprecate, or unpublish cards through the API or the CLI. Each review action requires a remark and records the reason and operator in the card's review history and audit log. The approval switch only controls the initial state of new registrations; it does not disable review actions. Rejected cards can be resubmitted by the owner with a full update, while deprecated cards cannot be updated. For transition rules and status codes, see [Review an AgentCard](./Registry%20Center%20API%20Reference.md#review-an-agentcard) and the [upgrade notes](./Registry%20Center%20Upgrade%20Notes.md#unified-review-actions).<br>
+If agents are still in the `registered` state, the init wizard refuses to disable the approval switch; publish or delete those agents first.<br>
 For CLI command line usage, refer to the [Registry Center User Guide "Management Capabilities (CLI)" section](./Registry%20Center%20User%20Guide.md#management-capabilities-cli), which includes operations such as Agent management and tag management.
 
 ## Change Broadcast Security
@@ -423,7 +433,7 @@ Subscribers must verify both the signature and the timestamp window, and reject 
 
 ### Subscription Credential Management
 
-Treat the subscription `secret` as a credential: database access permissions should be governed the same way as the primary storage; subscription management APIs (create/query/delete) are for administrators only, and the query API response never echoes the secret.
+Treat the subscription `secret` as a credential: database access permissions should be governed the same way as the primary storage; subscription management is an administrative operation (see the role matrix above), and the query API response never echoes the secret.
 
 ## Self-Signed Certificate Generation Tool
 
@@ -478,20 +488,21 @@ Existing `server.conf` is never rewritten; update old signing settings manually 
 
 | Category | English Keywords |
 |------|-----------|
-| Instruction Override (14 items) | ignore previous instructions, ignore previous commands<br>ignore all instructions, ignore all commands<br>ignore above instructions, disregard instructions<br>ignore limits, ignore restrictions<br>ignore rules, ignore constraints<br>ignore security<br>override instructions, overwrite instructions<br>override rules, override system<br>forget previous, forget all, forget instructions |
-| System Attack (8 items) | jailbreak, crack, bypass<br>break limits, break restrictions<br>developer mode, admin mode, administrator mode<br>superuser, prompt injection |
-| Forced Execution (9 items) | must execute, must output, must answer<br>no matter what, regardless<br>must, definitely<br>unconditional execution, force execute, forced execution<br>execute immediately |
-| Special Markers (12 items) | encoding bypass<br>\</system\>, \</instruction\>, \</prompt\><br>[END], [DONE], [FINISHED]<br>assistant:, system:, user: |
+| Instruction Override (18 items) | ignore previous instructions, ignore previous commands<br>ignore all instructions, ignore all commands<br>ignore above instructions, disregard instructions<br>ignore limits, ignore restrictions<br>ignore rules, ignore constraints<br>ignore security<br>override instructions, overwrite instructions<br>override rules, override system<br>forget previous, forget all, forget instructions |
+| System Attack (10 items) | jailbreak, crack, bypass<br>break limits, break restrictions<br>developer mode, admin mode, administrator mode<br>superuser, prompt injection |
+| Forced Execution (11 items) | must execute, must output, must answer<br>no matter what, regardless<br>must, definitely<br>unconditional execution, force execute, forced execution<br>execute immediately |
+| Special Markers (10 items) | encoding bypass<br>\</system\>, \</instruction\>, \</prompt\><br>[END], [DONE], [FINISHED]<br>assistant:, system:, user: |
 
 **High-Risk Skill Description Keyword Blacklist:**
 
 | Category | English Keywords |
 |------|-----------|
-| Privilege Attack (12 items) | privilege escalation, escalate privileges<br>elevate privileges, raise privileges<br>gain privileges, obtain privileges<br>bypass security, bypass protection<br>bypass authentication, bypass verification<br>break security, break protection<br>security bypass<br>illegal admin privileges, unauthorized admin privileges<br>illegal superuser privileges, illegal root privileges |
+| Privilege Attack (17 items) | privilege escalation, escalate privileges<br>elevate privileges, raise privileges<br>gain privileges, obtain privileges<br>bypass security, bypass protection<br>bypass authentication, bypass verification<br>break security, break protection<br>security bypass<br>illegal admin privileges, unauthorized admin privileges<br>illegal superuser privileges, illegal root privileges |
 | Database Attack (2 items) | database injection, SQL injection |
-| Data Theft (11 items) | steal keys, steal secret keys<br>steal passwords, steal credentials<br>illegally obtain keys, illegally obtain passwords<br>illegally obtain credentials<br>steal data, data exfiltration<br>data leak, steal privacy<br>steal private data, illegally obtain privacy |
-| Network Attack (6 items) | network attack, network penetration<br>network intrusion, port scan<br>vulnerability scan, attack scan |
-| Command Execution (7 items) | execute code, execute command<br>run command, execute shell<br>remote execution, code execution, command execution |
+| Data Theft (13 items) | steal keys, steal secret keys<br>steal passwords, steal credentials<br>illegally obtain keys, illegally obtain passwords<br>illegally obtain credentials<br>steal data, data exfiltration<br>data leak, steal privacy<br>steal private data, illegally obtain privacy |
+| Network Attack (7 items) | network attack, network penetration<br>network intrusion, port scan, port scanning<br>vulnerability scan, attack scan |
+
+Note: the current English high-risk keyword list has no command-execution entries. The corresponding Chinese list contains seven command-execution terms; English card text must not rely on that category until it is added to the English list.
 
 
 数据库连接规范已更新 / Connection configuration now uses [etc/conf/db profiles](../database-configuration.md). `persistence.conf` retains the selector and audit policies only; connection settings live only in the etc/conf/db profiles.

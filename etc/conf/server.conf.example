@@ -73,8 +73,9 @@ forwarded_allow_ips=127.0.0.1
 jwk_cert_path=etc/sign_cert/sign.cer
 
 # PEM private key FILE (not a directory) that signs AgentCards; required together with
-# jwk_cert_path while registry.sign.enabled=true. When the file is missing the signer is
-# unavailable: required signing fails closed, never emits unsigned cards.
+# jwk_cert_path while registry.sign.enabled=true. If a configured signing file is missing,
+# the signer logs a warning, starts disabled and cards carry registrySigned=false;
+# a present-but-invalid file fails startup / returns 503. Provision all files before startup.
 jwk_private_key_path=etc/sign_cert/sign_key.pem
 
 # Path to the file read verbatim as the JWK private key passphrase; empty means the

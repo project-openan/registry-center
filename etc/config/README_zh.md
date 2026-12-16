@@ -15,8 +15,9 @@
 启动时校验——首次调用它时才报 “No model configured for capability ...”。
 
 `models:` 下的每个键是一种能力（`chat`、`embed`、`rerank`，或由已注册协议
-Profile 支持的其它名称）。`model` 与 `url` 必填；`provider` 默认 `openai_compatible`（`openai` 是兼容别名）
-（兼容 OpenAI 请求/响应格式），`aoc_signed` 增加 AOC 签名。可选项有
+Profile 支持的其它名称）。`model` 与 `url` 必填；`provider` 默认
+`openai_compatible`（兼容 OpenAI 请求/响应格式；`openai` 是兼容别名），
+`aoc_signed` 增加 AOC 签名。可选项有
 `description`、`timeout`（正数秒）、`verify_ssl`、`enable_thinking`。
 
 ```yaml
