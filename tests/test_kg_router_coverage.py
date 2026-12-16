@@ -971,3 +971,25 @@ def test_kge_export_malformed_filter_parts_ignored(kg_driver):
     resp = _run(kg.export_graph(filter="notapair&label=Agent"))
     assert "`Agent`" in driver.queries[0][0]
     assert resp["metadata"]["nodeCount"] == 1
+
+
+def test_bulk_nodes_works_without_apoc(kg_driver):
+    driver = kg_driver([[_node(1), _node(2)]])
+    nodes = [{"labels": ["Agent", "Service"], "properties": {"name": "city-a"}},
+             {"labels": ["Service"], "properties": {"name": "city-b"}}]
+    response = _run(kg.bulk_create_nodes({"nodes": nodes}))
+    assert response["count"] == 2
+    (query, params), = driver.queries
+    assert "apoc." not in query.lower()
+    assert params["nodes"] == nodes
+    assert "city-a" not in query
+    assert "SET n:`Agent`" in query and "SET n:`Service`" in query
+    assert query.count(" IN node.labels") == 2
+
+
+def test_bulk_invalid_label_never_runs_a_partial_write(kg_driver):
+    driver = kg_driver([])
+    with pytest.raises(HTTPException) as exc:
+        _run(kg.bulk_create_nodes({"nodes": [{"labels": ["Good"]}, {"labels": ["Bad\n"]}]}))
+    assert exc.value.status_code == 422
+    assert not driver.queries

@@ -106,7 +106,7 @@ _IDENTIFIER_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 
 
 def _validate_identifier(value: Any, kind: str) -> str:
-    if not isinstance(value, str) or not _IDENTIFIER_RE.match(value):
+    if not isinstance(value, str) or not _IDENTIFIER_RE.fullmatch(value):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Invalid {kind}: must match [A-Za-z_][A-Za-z0-9_]*")
@@ -675,16 +675,21 @@ async def bulk_create_nodes(nodes_data: Dict[str, List[Dict[str, Any]]]):
                 'properties': node.get('properties', {})
             })
         
-        # Use UNWIND for bulk creation
-        result = session.run("""
+        # Neo4j before 5.26 has no parameterized label syntax. Render only
+        # validated identifiers and keep all nodes in one atomic statement.
+        labels = sorted({label for item in nodes_to_create for label in item["labels"]})
+        assignments = "\n".join(
+            f"FOREACH (_ IN CASE WHEN '{label}' IN node.labels THEN [1] ELSE [] END | SET n:`{label}`)"
+            for label in labels
+        )
+        result = session.run(f"""
             UNWIND $nodes as node
             CREATE (n)
             SET n += node.properties
-            WITH n, node.labels as labels
-            CALL apoc.create.addLabels(n, labels) YIELD node as labeledNode
-            RETURN elementId(labeledNode) as id, labels(labeledNode) as labels, properties(labeledNode) as properties
+            {assignments}
+            RETURN elementId(n) as id, labels(n) as labels, properties(n) as properties
         """, nodes=nodes_to_create)
-        
+
         created_nodes = []
         for record in result:
             created_nodes.append({
