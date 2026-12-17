@@ -68,6 +68,11 @@ portal-sdk/                         ← @openan/portal-sdk 本地副本（自包
 - **API 可注入**：`getAgentCards(name, org, injectedApi)` — 插件模式注入 Portal 的 axios（走 Portal 网关），独立模式用本地实例（同源代理）。
 - **React external**：插件产物不打包 react/react-dom/react-i18next/portal-sdk，由 Portal 运行时全局提供（单一 React 实例）。
 
+## 管理视图
+
+- **注册 Agent**：Agent 列表工具栏的「注册 Agent」按钮打开表单，填写名称、组织、描述、版本、层级、接口 URL、协议绑定和可选技能名，提交到 `POST /agent-cards`（layer-aware 格式）。
+- **运维审计**：工具栏切换到「运维审计」视图，按发布状态汇总 Agent 数量，并展示 `GET /operation-logs` 返回的审核操作记录（时间、操作、Agent、状态变更、操作人、备注）。
+
 ## API
 
 前端使用的后端接口（完整参数与响应见[注册中心 API 参考](../docs/zh/注册中心API参考.md)），路径均以 `/rest/v1/registry-center` 为前缀：

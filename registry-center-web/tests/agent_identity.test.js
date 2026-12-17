@@ -18,6 +18,8 @@ const mocks = {
         export const setCards = value => { cards = value };
         export const getAgentCardsManage = async () => ({ agentCards: cards });
         export const getAgentsHealth = async () => ({});
+        export const getOperationLogs = async () => ({ operationLogs: [] });
+        export const registerAgentCards = async () => ({ results: [] });
         export const reviewAgentCard = (...args) => {
             calls.push(args);
             return new Promise(resolve => { finishPublish = resolve });

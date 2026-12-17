@@ -46,9 +46,13 @@ import {
     XCircle,
     Archive,
     History,
+    Plus,
+    ScrollText,
 } from 'lucide-react'
 import { getAgentCardsManage, getAgentsHealth, reviewAgentCard } from '@/service/api.js'
 import ReviewTrailModal from './ReviewTrailModal.jsx'
+import OperationsView from './OperationsView.jsx'
+import RegisterAgentModal from './RegisterAgentModal.jsx'
 import { useHealthPolling } from '@/hooks/use_health_polling.js'
 import AgentCard from './agentcard_visualization/index.jsx'
 import CodeInspector from './code_inspector/index.jsx'
@@ -348,6 +352,7 @@ const AgentRegistry = ({ isDark, api }) => {
     const [viewMode, setViewMode] = useState('structured')
     const [listMode, setListMode] = useState('table')
     const [view, setView] = useState('registry')
+    const [registerOpen, setRegisterOpen] = useState(false)
 
     const [toast, setToast] = useState(null)
 
@@ -562,6 +567,17 @@ const AgentRegistry = ({ isDark, api }) => {
                 <HeartPulse size={13} />
                 {t('heartbeat.view_title')}
             </button>
+            <button
+                onClick={() => setView('operations')}
+                className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-black uppercase tracking-wide transition-all ${
+                    view === 'operations'
+                        ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white shadow-sm'
+                        : 'text-zinc-400 dark:text-zinc-500 hover:text-zinc-600 dark:hover:text-zinc-300'
+                }`}
+            >
+                <ScrollText size={13} />
+                {t('registry.view_operations')}
+            </button>
         </div>
     )
 
@@ -668,18 +684,20 @@ const AgentRegistry = ({ isDark, api }) => {
 
             {/* 2. Search + view toggle row — shared layout for both views */}
             <div className="shrink-0 flex flex-wrap gap-3 items-center justify-between mb-4">
-                <div className="relative w-72">
-                    <input
-                        type="text"
-                        placeholder={t('registry.search_placeholder')}
-                        className="w-full pl-10 pr-4 py-2.5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl text-sm font-bold focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 outline-none transition-all dark:text-white"
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                        value={searchTerm}
-                    />
-                    <Search className="absolute left-3.5 top-3 text-zinc-400" size={14} />
-                </div>
+                {view === 'registry' ? (
+                    <div className="relative w-72">
+                        <input
+                            type="text"
+                            placeholder={t('registry.search_placeholder')}
+                            className="w-full pl-10 pr-4 py-2.5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl text-sm font-bold focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 outline-none transition-all dark:text-white"
+                            onChange={(e) => setSearchTerm(e.target.value)}
+                            value={searchTerm}
+                        />
+                        <Search className="absolute left-3.5 top-3 text-zinc-400" size={14} />
+                    </div>
+                ) : <div />}
                 <div className="flex shrink-0 flex-wrap items-center gap-3">
-                    <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800 p-1 rounded-xl border border-zinc-200 dark:border-zinc-700">
+                    {view === 'registry' && <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800 p-1 rounded-xl border border-zinc-200 dark:border-zinc-700">
                         <button
                             onClick={() => setListMode('cards')}
                             title={t('registry.view_cards')}
@@ -696,8 +714,16 @@ const AgentRegistry = ({ isDark, api }) => {
                             <List size={14} />
                             {t('registry.view_table_btn')}
                         </button>
-                    </div>
+                    </div>}
                     {viewToggle}
+                    <button
+                        type="button"
+                        onClick={() => setRegisterOpen(true)}
+                        className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-black bg-blue-600 hover:bg-blue-500 text-white shadow-md shadow-blue-500/20 transition-colors"
+                    >
+                        <Plus size={14} />
+                        {t('registry.register_button')}
+                    </button>
                 </div>
             </div>
 
@@ -715,6 +741,8 @@ const AgentRegistry = ({ isDark, api }) => {
                         listMode={listMode}
                     />
                 </div>
+            ) : view === 'operations' ? (
+                <OperationsView api={api} agents={agents} statusCounts={statusCounts} t={t} />
             ) : (
                 <>
                     {/* 3. Tabs */}
@@ -989,6 +1017,19 @@ const AgentRegistry = ({ isDark, api }) => {
                     onClose={() => setTrailTarget(null)}
                     t={t}
                     api={api}
+                />,
+                document.body,
+            )}
+
+            {registerOpen && createPortal(
+                <RegisterAgentModal
+                    api={api}
+                    t={t}
+                    onClose={() => setRegisterOpen(false)}
+                    onRegistered={() => {
+                        showToast('toast.register_success', 'success')
+                        fetchData()
+                    }}
                 />,
                 document.body,
             )}

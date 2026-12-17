@@ -93,6 +93,13 @@ export async function getAgentCardsManage(injectedApi) {
     return client.get(`${REGISTRY_BASE(injectedApi)}/agent-cards/manage`)
 }
 
+// Register one or more cards through the same layer-aware contract as the API.
+// Each item is { agentCard, layer } so a submitted layer is never discarded.
+export async function registerAgentCards(agentCards, injectedApi) {
+    const client = injectedApi || api
+    return client.post(`${REGISTRY_BASE(injectedApi)}/agent-cards`, { agentCards })
+}
+
 // Review an agent card. action is publish, reject, deprecate or unpublish;
 // remark (review reason) is required by the backend and recorded in the
 // status history, the operation log and the audit log.

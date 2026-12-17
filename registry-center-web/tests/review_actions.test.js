@@ -17,9 +17,11 @@ const mocks = {
         export let cards = [];
         export const calls = [];
         export const setCards = value => { cards = value };
-        export const getAgentCardsManage = async () => ({ agentCards: cards });
-        export const getAgentsHealth = async () => ({});
-        export const reviewAgentCard = async (...args) => { calls.push(args); };
+export const getAgentCardsManage = async () => ({ agentCards: cards });
+export const getAgentsHealth = async () => ({});
+export const getOperationLogs = async () => ({ operationLogs: [] });
+export const registerAgentCards = async () => ({ results: [] });
+export const reviewAgentCard = async (...args) => { calls.push(args); };
         export const getAgentReviewStatus = async () => ({ status: 'registered', history: [] });
     `,
     '@/hooks/use_health_polling.js': `
