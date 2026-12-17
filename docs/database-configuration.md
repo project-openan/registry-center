@@ -25,7 +25,7 @@ architecture. Do not enable that vector-only mode in production.
 **Process environment > repository-root .env > selected JSON > provider defaults.**
 
 `DATABASE_CONFIG_DIR` overrides the directory (absolute or project-root relative).
-Read-only connection mounts work. Relative SQLite/Milvus-Lite/CA paths resolve
+Read-only connection mounts work. Relative SQLite/Milvus-Lite paths resolve
 from project root, not working directory. Restart after a change: a SQL backend
 instance owns a fixed connection and dialect.
 
@@ -78,4 +78,3 @@ still requires its named variable. No actual connection profiles are baked into 
 Add a provider profile (fields/defaults/aliases/secret references), credential-free
 template, storage provider/registration and adapter tests. Shared source resolution
 stays driver-independent; business code never reads vendor configuration files.
-

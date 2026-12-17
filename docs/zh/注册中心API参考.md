@@ -19,6 +19,8 @@ SPDX-License-Identifier: Apache-2.0
 
 # 注册中心API参考
 
+> 适用于注册中心 v1.2.0（26-winter）。
+
 ## 使用前必读
 
 ### 简介
@@ -30,11 +32,15 @@ SPDX-License-Identifier: Apache-2.0
   - **更新指定AgentCard**：更新指定AgentCard的信息。
   - **删除指定AgentCard**：删除不再使用的AgentCard。
   - **按语义检索AgentCard**：根据自然语言语义检索相匹配的AgentCard。
+  - **审核AgentCard**：使用必填备注发布、驳回、弃用或下线卡片，并查询审核状态与历史。
+  - **登记层级**：每张卡片可选的层级元数据，支持按层级查询和语义检索。
   - **公钥管理**：提供注册中心签名公钥的获取接口。
   - **Agent心跳上报**：Agent周期性上报存活状态，注册中心据此维护健康状态。
   - **Agent健康状态查询**：查询心跳监控的Agent健康状态列表。
+  - **Agent健康状态历史与订阅**：查询健康状态转换，并订阅实时健康变化。
   - **变更订阅管理**：创建、查询、删除注册中心变更广播订阅。
   - **变更对账查询**：按版本号拉取注册中心变更事件，用于订阅方补齐数据。
+  - **操作日志**：查询审核操作记录。
 
 ### 约束与限制
 
@@ -52,17 +58,23 @@ HTTP/HTTPS、入站客户端证书、调用者 Token、所有者授权与 AgentC
 
 | 监听器 | 调用者身份 | 操作边界 |
 | --- | --- | --- |
-| 主端口 `/rest/v1/registry-center/*` | `owner.identity.mode=token`：由 `integration.auth.*` provider 校验 Bearer | 普通角色发现公开卡片；`vendor_agent` 还可写入/心跳自己的卡片；`nms_oss` 可管理。原有所有者守卫仍执行。 |
+| 主端口 `/rest/v1/registry-center/*` | `owner.identity.mode=token`：由 `integration.auth.*` provider 校验 Bearer | 普通角色发现公开卡片；`vendor_agent` 可写入/心跳所有者守卫允许的卡片（关闭隔离时可操作任意匹配卡片）；`nms_oss` 可管理。 |
 | 主端口证书/代理模式 | 现有证书或受信代理身份策略 | 证书身份要求 HTTPS 与客户端校验；代理必须显式受信。 |
 | 集成端口 `/integration/*` | 独立配置的 Token/mTLS provider | 按角色和操作授权，不是主端口；Token 获取仅在集成 API/provider 支持时提供。 |
+
+主端口 Token 模式下，管理列表、审核操作、审核状态、操作日志、订阅以及健康列表/历史/流等管理接口要求 `nms_oss` 角色；其他已认证角色返回 403。所有者隔离不覆盖这些管理接口。
 
 主端口发现示例（`REGISTRY_API_TOKEN` 由已配置的身份系统提供）：
 
 ```bash
 curl --cacert /secure/trust.cer \
+  --cert /secure/client.cer --key /secure/client.key \
   -H "Authorization: Bearer ${REGISTRY_API_TOKEN}" \
   https://registry.example/rest/v1/registry-center/agent-cards
 ```
+
+`verify_client=true`（默认）时应提供客户端证书与私钥；`verify_client=false`
+时只需提供 Token。
 
 401 表示缺失/无效/过期凭据，也可能是独立的卡片验签失败；403 表示已认证但角色/所有权不允许；
 503 表示认证、签名或存储等必要能力不可用。provider 故障不会放行匿名请求。
@@ -119,15 +131,17 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
     | 参数名称                | 是否必选 | 类型              | 值域                                                                 | 默认值 | 描述         |
     |---------------------|------|-----------------|--------------------------------------------------------------------|-----|--------------|
     | name                | 是    | string          | 1~100个字符。满足正则表达式`^[a-zA-Z0-9_-]+(?:\s+[a-zA-Z0-9_-]+)*$`。            | -   | AgentCard名称。  |
-    | description         | 是    | string          | 1~1000个字符。                                                         | -   | AgentCard描述。  |
-    | version             | 是    | string          | 1~50个字符。                                                           | -   | AgentCard版本。  |
+    | description         | 是    | string          | 最多 1000 个字符。                                                     | -   | AgentCard描述。  |
+    | version             | 是    | string          | 最多 50 个字符。                                                       | -   | AgentCard版本。  |
     | provider            | 是    | reference       | 详细请参见[表4](#表4-agentprovider对象的参数列表)。                                       | -   | 提供商信息。        |
-    | skills              | 是    | array_reference | 最大数量：100 个技能；每个技能的 JSON 序列化后最大长度：4096 字符；详细请参见[表7](#表7-agentskill对象的参数列表)。 | -   | 技能列表。         |
+    | skills              | 是    | array_reference | 最多 100 个技能（允许空列表）；每个技能的 JSON 序列化后最大长度：4096 字符；详细请参见[表7](#表7-agentskill对象的参数列表)。 | -   | 技能列表。         |
     | capabilities        | 是    | reference       | 必须提供，可为空对象`{}`。详细请参见[表5](#表5-agentcapabilities对象的参数列表)。            | -   | AgentCard能力项。 |
-    | supportedInterfaces | 是    | array_reference | 1~3个列表，详细请参见[表3](#表3-agentinterface对象的参数列表)。                               | -   | 支持的协议。        |
-    | signatures          | 否    | array            | 签名列表，用于AgentCard完整性校验。                                             | -   | 数字签名。          |
+    | supportedInterfaces | 是    | array_reference | 至少一个接口；注册中心不强制 A2A schema 的 1~3 个范围。详见[表3](#表3-agentinterface对象的参数列表)。 | -   | 支持的协议。        |
+    | signatures          | 条件必填 | array          | 默认 `signature_validation_enabled=true` 时必填；关闭验签时可选。 | -   | AgentCard 完整性签名；默认配置下无签名或验签失败返回 401。 |
     | defaultInputModes   | 否    | array of string  | 支持的默认输入媒体类型列表（MIME 类型）。                                           | -   | 默认输入模式。         |
     | defaultOutputModes  | 否    | array of string  | 支持的默认输出媒体类型列表（MIME 类型）。                                           | -   | 默认输出模式。         |
+
+  > 运行时说明：当前校验会执行上表中的最大长度限制，但不会拒绝空的 `description` 或 `version`，且允许空的 `skills` 列表。`provider.organization` 必须是单个路径段（不能包含 `/`、`\`、`.` 或 `..`），且不能包含危险字符。
 
   <a id="表3-agentinterface对象的参数列表"></a>**表3** AgentInterface对象的参数列表
 
@@ -142,7 +156,7 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
     | 参数名称         | 是否必选 | 类型     | 值域                     | 默认值 | 描述                                 |
     |:-------------|:-----|:-------|:-------------------------|:----|:-------------------------------------|
     | organization | 是    | string | 1~100个字符；不能为空。           | -   | Agent 提供商的组织名称，用于标识 Agent 的来源组织或开发团队。 |
-    | url          | 否    | string | 1~1024个字符；必须为有效的 Web URL。 | -   | Agent 提供商的官方网站链接，便于用户了解组织背景或获取技术支持。   |
+    | url          | 否    | string | 可选；提供时须为 1~1024 个字符且为有效 Web URL。 | -   | Agent 提供商的官方网站链接，便于用户了解组织背景或获取技术支持。   |
 
   <a id="表5-agentcapabilities对象的参数列表"></a>**表5** AgentCapabilities对象的参数列表
 
@@ -172,6 +186,8 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
     | tags        | 否    | array of string | -    | -   | 用于分类和发现的关键词标签，便于客户端按类别检索和匹配技能。  |
     | inputModes | 否    | array of string | -    | -   | 支持的输入媒体类型列表（MIME 类型）。           |
     | outputModes | 否    | array of string | -    | -   | 支持的输出媒体类型列表（MIME 类型）。           |
+
+  > 以下请求示例为无签名示例，仅在 `signature_validation_enabled=false` 时可用。默认配置（`true`）下须包含有效的 `signatures` 条目；无签名或验签失败的卡片返回 401。签名方法见[开发指南](./注册中心开发指南.md#agent注册场景)。
 
 - 请求示例
 
@@ -261,6 +277,7 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
     | results[].organization   | string  | 所属组织机构。 |
     | results[].status         | string  | 注册后的状态：published（可被检索）或registered（待审核，审核开关agent_approval_enabled=true时）。 |
     | results[].registrySigned | boolean | 注册中心是否已对该卡片会签。 |
+    | results[].layer          | string  | 登记层级。使用 `{agentCard, layer}` 包装格式注册时返回；旧的直接 AgentCard 格式不返回该字段。 |
 
 - 响应样例
 
@@ -310,13 +327,14 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
 
 - 功能描述
 
-  - 根据Agent名称进行模糊匹配（子串）查询，根据组织机构进行精确匹配查询。
+  - 只返回已发布、字段完整的卡片（启用心跳隐藏策略时还会过滤不健康卡片）。
+  - 未带 `layer` 时，同时提供 `name` 和 `organization` 按精确且大小写敏感的主键查询；仅提供 `name` 时进行大小写不敏感的子串匹配，`organization` 为精确匹配。
   - 支持多条件组合查询（AND逻辑）。
-  - 所有查询参数均为可选，不提供任何参数时返回所有已注册的Agent列表。
+  - 所有查询参数均为可选，不提供任何参数时返回所有可发现的 Agent 列表。
 
 - 接口约束
 
-  - 当不提供任何参数时，返回系统中所有已注册的Agent列表（默认注册上限为100个）。
+  - 当不提供任何参数时，返回系统中所有可发现的 Agent（默认注册上限为100个），不包含待审核、已驳回、已弃用、因健康策略隐藏或字段不完整的卡片。
   - 提供参数时，按实际情况返回，最少返回0个。
   - 单实例上该接口最大并发数为100。
 
@@ -334,7 +352,7 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
 
     | 参数名          | 类型     | 必填 | 默认值 | 描述                           |
     |--------------|--------|----|-----|------------------------------|
-    | name         | string | 否  | -   | Agent 名称，进行模糊匹配（子串）查询。不区分大小写。 |
+    | name         | string | 否  | -   | Agent 名称。仅当未提供 organization 时为大小写不敏感子串匹配；同时提供 organization 时二者按精确且大小写敏感的主键匹配。 |
     | organization | string | 否  | -   | 组织机构名称，进行精确匹配查询。支持大小写敏感匹配。   |
     | layer        | string | 否  | -   | 按注册层级精确匹配。层级为非空字符串，最长64个字符，大小写按原值匹配。 |
 
@@ -609,7 +627,7 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
 
 - 功能描述
 
-    完全替换一个已存在的Agent。该接口使用请求体中的完整AgentCard数据替换现有Agent的全部信息。请求体中的名称和组织机构必须与路径参数和查询参数匹配。请求体agentCards必须为非空列表，为空时返回422。
+    完全替换一个已存在的Agent。该接口使用请求体中的完整AgentCard数据替换现有Agent的全部信息。请求体中的名称和组织机构必须与路径参数和查询参数匹配。请求体agentCards必须为非空列表，为空时返回422。对 `rejected` 卡片执行全量更新是所有者的重新提交路径：状态回到 `registered`（待审核），记录一条 `resubmitted` 状态历史，并在再次发布前保持不可发现。`deprecated` 卡片不能更新，返回 409。
 
 - 接口约束
 
@@ -719,6 +737,7 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
     | results[].name           | string  | AgentCard名称。 |
     | results[].organization   | string  | 所属组织机构。 |
     | results[].registrySigned | boolean | 注册中心是否已对该卡片会签。 |
+    | results[].layer          | string  | 登记层级。使用包装格式且请求提供了 layer 时返回。 |
 
 - 响应样例
 
@@ -748,6 +767,7 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
     | 401 | 调用者认证或卡片签名验证失败。               |
     | 403 | 权限拒绝。                 |
     | 404 | 修改失败，Agent未找到。        |
+    | 409 | 卡片已弃用，不能更新。         |
     | 422 | 修改失败，AgentCard参数校验失败。 |
     | 503 | 服务繁忙。                 |
 
@@ -850,11 +870,12 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
     |------|--------|----|-----|----------------------------------------|
     | task | string | 是  | -   | 自然语言任务描述，用于语义检索相关Agent。例如："需要查询意图报告"等。 |
     | layer | string | 否  | -   | 按注册层级过滤候选Agent。层级为非空字符串，最长64个字符，大小写按原值匹配。 |
-    | topN | integer | 否 | 10 | 集成端口使用的返回数量上限，取值范围 1–50；主端口使用查询参数 `top_n`。 |
+    | topN | integer | 否 | 10 | 传给选择模型的所需数量上限，取值范围 1–50；当前实现不会把它强制截断为硬上限。主端口未在 body 提供 layer/topN 时使用查询参数 `top_n`；body 含 layer 或 topN 时以 body 的 topN 为准（默认 10），忽略 `top_n`。 |
 
   `task` 必须为非空白字符串，最多 10,000 个字符。集成端口不接受布尔值、
   小数或数字字符串作为 `topN`，不再强制转换或截断。不合法的任务描述或数量
-  参数在模型调用前返回 422。
+  参数在模型调用前返回 422。主端口在 JSON body 中传 `topN` 时同样以 body 值
+  为准，即使请求同时带有 `?top_n=`。
 
 - 请求示例
 
@@ -1127,7 +1148,7 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
     |------|------|------|------|------|
     | task | string | 是 | - | 自然语言任务描述。 |
     | layer | string | 否 | - | 注册层级。非空字符串，最长64个字符，大小写按原值匹配。 |
-    | topN | integer | 否 | 10 | 返回数量，取值范围1~50。 |
+    | topN | integer | 否 | 10 | 传给选择模型的所需数量上限，取值范围 1~50；当前实现不强制截断。 |
 
 - 请求示例
 
@@ -1279,11 +1300,11 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
 
 - 接口约束
 
-  - `remark`必填，记录为本次审核的原因；缺失返回400。
+  - `remark` 必须为非空字符串，记录为本次审核的原因；缺失返回 400。当前实现未限制最大长度。
   - 当前状态不允许该操作时返回409，例如发布已驳回的卡片，或对已弃用的卡片做任何操作。
   - 重复当前状态的操作按幂等处理，返回200，不写入状态历史。
   - 发布前检查卡片完整性，不完整返回422，需先通过修改接口补齐。
-  - 每次操作都写入审计日志、操作日志和卡片的状态历史。操作者优先取已验证的调用方身份，没有身份时取客户端IP。
+  - 每次审核尝试都写入审计日志；实际发生状态变化时还写入操作日志和卡片状态历史。幂等重复操作不写状态历史和操作日志。操作者优先取已验证的调用方身份，没有身份时取客户端IP。
   - 已弃用的卡片不能再修改：修改接口对其返回409，需删除后重新注册。
 
 - 调用方法
@@ -1302,7 +1323,7 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
 
     | 参数名称 | 是否必选 | 类型     | 值域         | 默认值 | 描述         |
     |----------|----------|--------|------------|------|------------|
-    | remark   | 是       | string | 1~1000个字符 | -    | 审核原因。     |
+    | remark   | 是       | string | 非空字符串；当前实现未限制最大长度 | - | 审核原因。 |
 
 - 请求示例
 
@@ -1343,6 +1364,96 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
     | 429    | 超过流控限制。            |
     | 500    | 服务内部错误。            |
     | 503    | 服务繁忙，或没有权威记录存储。 |
+
+## 查询审核状态
+
+- 典型场景
+
+    具备所需权限的调用方需要知道注册当前处于审核的哪一步、被驳回的原因以及每次状态转换的操作者。
+
+- 功能描述
+
+    返回卡片的当前审核状态及状态转换历史（最新在前）。历史记录包含每次转换的原因、操作者和时间（如可用）。
+
+- 调用方法
+
+    GET
+
+- URI
+
+    */rest/v1/registry-center/agent-cards/{organization}/{name}/review-status*
+
+- 请求参数
+
+    路径参数与“Agent心跳上报”相同。
+
+    | 参数名 | 类型 | 必填 | 默认值 | 描述 |
+    |--------|------|------|--------|------|
+    | limit | integer | 否 | 20 | 最多返回的历史条目数，1~100（最新在前）。 |
+
+- 响应参数
+
+    | 参数名 | 类型 | 描述 |
+    |--------|------|------|
+    | agent_name | string | AgentCard 名称。 |
+    | organization | string | 所属组织机构。 |
+    | status | string | 当前状态：`registered`、`published`、`rejected` 或 `deprecated`。 |
+    | last_transition | object/null | 最近一次状态转换；没有历史时为 `null`。 |
+    | history | array | 状态转换历史（最新在前）：`from_status`、`to_status`、`reason`、`operator`、`at`。 |
+
+- 状态码
+
+    | 状态码 | 说明 |
+    |--------|------|
+    | 200 | 查询成功。 |
+    | 401 | 认证失败。 |
+    | 403 | 调用方缺少所需角色。 |
+    | 404 | Agent 未注册。 |
+    | 422 | 查询参数不合法。 |
+    | 429 | 超过流控限制。 |
+    | 500 | 服务内部错误。 |
+    | 503 | 没有权威记录存储。 |
+
+## 查询操作日志
+
+- 典型场景
+
+    管理员查看审核操作记录。
+
+- 功能描述
+
+    按时间从旧到新返回操作日志条目。状态发生变化的审核操作会追加记录，包含操作、操作者、Agent 标识、状态转换和审核备注。
+
+- 调用方法
+
+    GET
+
+- URI
+
+    */rest/v1/registry-center/operation-logs*
+
+- 请求参数
+
+    | 参数名 | 类型 | 必填 | 默认值 | 描述 |
+    |--------|------|------|--------|------|
+    | limit | integer | 否 | 500 | 最多返回条目数，1~5000。 |
+
+- 响应参数
+
+    | 参数名 | 类型 | 描述 |
+    |--------|------|------|
+    | operationLogs | array | 操作日志条目。审核条目包含 `timestamp`、`action`（例如 `publish_review`）、`operator`、`agent_name`、`organization`、`from_status`、`to_status` 和 `remark`。 |
+
+- 状态码
+
+    | 状态码 | 说明 |
+    |--------|------|
+    | 200 | 查询成功。 |
+    | 401 | 认证失败。 |
+    | 403 | 调用方缺少所需角色。 |
+    | 422 | 查询参数不合法。 |
+    | 429 | 超过流控限制。 |
+    | 500 | 服务内部错误。 |
 
 ## Agent心跳上报
 
@@ -1397,7 +1508,7 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
     |-------------------|--------|------------------------------------------|
     | heartbeat_enabled | boolean | 心跳检测是否开启。                                 |
     | interval          | int    | 期望心跳周期（秒），Agent应以此周期附加±10%随机抖动上报。          |
-    | failure_threshold | int    | 连续错过的周期数量达到该值后判定为离线。                       |
+    | failure_threshold | int    | offline 边界的时间倍数：超过 `interval × failure_threshold + grace_period` 判定离线；超过 `interval + grace_period` 进入 suspect（threshold=1 时跳过 suspect）。 |
     | grace_period      | int    | 可疑状态缓冲时长（秒）。                               |
     | server_time       | string | 服务端当前时间（ISO 8601），供Agent校准时钟。               |
     | health_status     | string | 当前健康状态：healthy/suspect/offline/unknown。    |
@@ -1500,15 +1611,85 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
   | 400 | status过滤值非法。 |
   | 500 | 查询失败，服务内部错误。 |
 
+## 查询Agent健康状态历史
+
+- 典型场景
+
+    运维人员为监控或审计查看最近的健康状态转换。
+
+- 功能描述
+
+    按 Agent 名称/组织过滤返回最近的健康状态转换（最新在前）。只返回当前公开可见的卡片。响应为 `{"history": [...]}`，每条包含 `name`、`organization`、`previous_health_status`、`health_status` 和 `changed_at`。
+
+- 调用方法
+
+    GET
+
+- URI
+
+    */rest/v1/registry-center/agents/health/history*
+
+- 请求参数
+
+    | 参数名 | 类型 | 必填 | 默认值 | 描述 |
+    |--------|------|------|--------|------|
+    | name | string | 否 | - | 按 Agent 名称过滤。 |
+    | organization | string | 否 | - | 按组织机构过滤。 |
+    | limit | integer | 否 | 50 | 最多返回条数，1~500。 |
+
+- 状态码
+
+    | 状态码 | 说明 |
+    |--------|------|
+    | 200 | 查询成功。 |
+    | 401 | 认证失败。 |
+    | 403 | 调用方缺少所需角色。 |
+    | 422 | 查询参数不合法。 |
+    | 429 | 超过流控限制。 |
+    | 500 | 服务内部错误。 |
+    | 503 | 心跳检测未启用，或没有权威记录存储。 |
+
+## 订阅Agent健康状态变更
+
+- 典型场景
+
+    控制台需要实时展示健康状态变化，避免轮询。
+
+- 功能描述
+
+    Server-Sent Events 流。服务端先发送 `: connected`，随后发送 `event: health_changed`，data 为注册中心事件 JSON；事件按当前公开可见性规则过滤。每 15 秒发送一次 `: ping` 注释。
+
+- 调用方法
+
+    GET
+
+- URI
+
+    */rest/v1/registry-center/agents/health/stream*
+
+- 响应类型
+
+    `text/event-stream`
+
+- 状态码
+
+    | 状态码 | 说明 |
+    |--------|------|
+    | 200 | 流建立成功。 |
+    | 401 | 认证失败。 |
+    | 403 | 调用方缺少所需角色。 |
+    | 429 | 超过流控限制。 |
+    | 503 | 心跳检测未启用，或没有权威记录存储。 |
+
 ## 创建变更订阅
 
 - 典型场景
 
-    服务运营方需要在注册中心数据变化（注册、更新、注销、健康状态变化）时收到实时通知，先通过该接口登记回调地址。
+    服务运营方需要在注册中心数据变化（注册、更新、注销、健康状态变化、审核事件或对账摘要）时收到实时通知，先通过该接口登记回调地址。
 
 - 功能描述
 
-    创建一个变更广播订阅。注册中心在产生匹配的变更事件后，通过HTTPS回调将事件批量推送给订阅方，事件携带HMAC-SHA256签名供订阅方验签。
+    创建一个变更广播订阅。注册中心在产生匹配的变更事件后，通过HTTPS回调将事件批量推送给订阅方，事件携带HMAC-SHA256签名供订阅方验签。事件类型包括 `AGENT_REGISTERED`、`AGENT_UPDATED`、`AGENT_DEREGISTERED`、`AGENT_HEALTH_CHANGED`、`AGENT_REVIEW_REJECTED`、`AGENT_REVIEW_DEPRECATED` 和 `SYNC_REQUIRED`。审核事件只携带身份与审核信息，不携带卡片正文；注销事件可能不携带卡片内容。`SYNC_REQUIRED` 是投递降级时的控制事件，即使未列入 `event_types` 也可能发送，订阅方必须处理。
 
 - 接口约束
 
@@ -1532,7 +1713,7 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
     | 参数名称        | 是否必选 | 类型              | 值域 | 默认值 | 描述                                        |
     |-------------|------|-----------------|-----|-----|-------------------------------------------|
     | callback_url | 是   | string          | 1~2048个字符，HTTPS地址 | -   | 事件回调地址。                                    |
-    | event_types | 否    | array of string | AGENT_REGISTERED/AGENT_UPDATED/AGENT_DEREGISTERED/AGENT_HEALTH_CHANGED | 全部类型 | 订阅的事件类型白名单。                                |
+    | event_types | 否    | array of string | AGENT_REGISTERED/AGENT_UPDATED/AGENT_DEREGISTERED/AGENT_HEALTH_CHANGED/AGENT_REVIEW_REJECTED/AGENT_REVIEW_DEPRECATED/SYNC_REQUIRED | 全部类型 | 订阅的事件类型白名单。 |
     | filters     | 否    | reference       | -   | -   | 过滤条件，详细请参见[表23](#表23-订阅过滤条件)。              |
     | secret      | 否    | string          | 1~256个字符 | -   | HMAC-SHA256验签密钥，建议提供；不提供则事件不签名。            |
 
@@ -1548,7 +1729,7 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
     ```json
     {
       "callback_url": "https://operator.example.com/registry-events",
-      "event_types": ["AGENT_REGISTERED", "AGENT_UPDATED", "AGENT_DEREGISTERED", "AGENT_HEALTH_CHANGED"],
+      "event_types": ["AGENT_REGISTERED", "AGENT_UPDATED", "AGENT_DEREGISTERED", "AGENT_HEALTH_CHANGED", "AGENT_REVIEW_REJECTED", "AGENT_REVIEW_DEPRECATED", "SYNC_REQUIRED"],
       "filters": {"organizations": ["acme"]},
       "secret": "whsec-demo"
     }
@@ -1572,7 +1753,7 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
     {
       "subscription_id": "sub_6133a2d93b32459990bf",
       "callback_url": "https://operator.example.com/registry-events",
-      "event_types": ["AGENT_REGISTERED", "AGENT_UPDATED"],
+      "event_types": ["AGENT_REGISTERED", "AGENT_UPDATED", "AGENT_DEREGISTERED", "AGENT_HEALTH_CHANGED", "AGENT_REVIEW_REJECTED", "AGENT_REVIEW_DEPRECATED", "SYNC_REQUIRED"],
       "filters": {"organizations": ["acme"], "tags": null},
       "created_at": "2026-09-17T11:07:14.009321+00:00"
     }
@@ -1698,7 +1879,7 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
 
 - 接口约束
 
-  - 事件保留期由`broadcast.outbox.retention.days`配置（默认7天），超出保留期的事件无法拉取。
+  - 事件保留期由 `broadcast.outbox.retention.days` 配置（默认 7 天）。清理每 3600 次刷新循环执行一次，过期行可能保留到下一次清理；不要依赖精确的 TTL 边界，过期事件不保证可拉取。
   - 单页最大1000条。
 
 - 调用方法
@@ -1728,7 +1909,7 @@ JWKS `/rest/v1/registry-center/keys` 免应用 Token 认证，但不绕过 TLS�
     | event_type       | string | 事件类型，枚举见[表22](#表22-订阅body参数)event_types说明。  |
     | timestamp        | string | 事件产生时间（服务端时钟）。                              |
     | registry_version | int    | 注册中心全局单调递增版本号。                              |
-    | data             | object | 事件负载：卡片事件含name/organization/agent_card/tags；健康事件含health_status/previous_health_status。 |
+    | data             | object | 事件负载：注册/更新事件包含 `name`/`organization` 及可用的 `agent_card`、`tags`、`layer`、`discovery_public`；注销事件可能不含 `agent_card`；健康事件含 `health_status`/`previous_health_status`；审核事件含 `reason`、`operator`、`from_status`、`to_status`；`SYNC_REQUIRED` 含 `since_version`，并可能包含 `requires_snapshot`/`reason`。 |
     | has_more         | boolean | 是否还有下一页。                                    |
     | next_since       | int     | 下一页拉取起点（当前页最后一条的registry_version）。           |
 

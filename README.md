@@ -22,6 +22,7 @@ SPDX-License-Identifier: Apache-2.0
 <p align="center">
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.12+-blue.svg" alt="Python"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-green.svg" alt="License"></a>
+  <img src="https://img.shields.io/badge/version-v1.2.0-blue.svg" alt="Version">
 </p>
 
 <p align="center">
@@ -33,6 +34,8 @@ SPDX-License-Identifier: Apache-2.0
 <p align="center">
   <a href="./README_zh.md">中文</a>
 </p>
+
+> **Current release:** v1.2.0 (26-winter)
 
 ---
 
@@ -50,17 +53,18 @@ The Registry Center provides unified lifecycle management for **AgentCards** —
 |----------|------------|
 | **AgentCard CRUD** | Register, query (by name/organization), update, and deregister agent descriptions |
 | **Semantic Search** | Natural-language task matching over published AgentCards via LLM; model failures return 503. Legacy Milvus mode remains experimental and does not provide SQL-backed approval/ownership parity: those endpoints answer 503 instead of empty results |
-| **Agent Approval** | Optional manual review workflow — agents start as `registered`, admins promote to `published` |
+| **Agent Review** | Optional manual review workflow: publish, reject, deprecate, and unpublish with a required remark and queryable review history |
+| **Registration Layer** | Optional vendor-defined layer metadata per card, with layer-aware query and semantic search |
 | **Tag Management** | Independent tag entities with full CRUD, assignable to agents |
 | **TLS Security** | TLS 1.2/1.3 with strong cipher suites, mutual TLS client certificate verification |
 | **Signature Verification** | JWS-based AgentCard integrity checks (RS256, ES256), static JWK or dynamic `jku` lookup. `jku` lookup is gated by an operator-configured host allowlist (`jwk_allowlist` in `etc/conf/server.conf`, or `REGISTRY_JWK_ALLOWLIST`); with no allowlist configured the `jku` path is disabled (fail closed) and only backend keys are used |
 | **Owner Isolation** | Ownership from verified TLS client certificates or an explicitly trusted proxy; ownerless legacy cards require administrative ownership assignment |
-| **Content Safety** | Prompt injection and high-risk skill blacklist filtering on registration |
+| **Content Safety** | Prompt injection and high-risk skill blacklist filtering on registration (enabled by default and not configurable) |
 | **Rate Limiting** | Per-endpoint rate limits (configurable: 50–100 req/s, JWK endpoint: 10 req/s) with moving-window algorithm |
 | **Heartbeat Detection** | Agents periodically report liveness; configurable failure threshold and grace period to identify offline agents promptly |
-| **Change Broadcast** | Best-effort webhooks to operator-allowlisted destinations, with HMAC signing and version-based reconciliation; version allocation is commit-ordered in the SQL persistence modes (deployment stays single-instance) and delivery state is tracked per subscriber, while retry-after-failure and exactly-once semantics are not yet guaranteed |
+| **Change Broadcast** | Best-effort webhooks to operator-allowlisted destinations, with HMAC signing and version-based reconciliation; version allocation is commit-ordered in the SQL persistence modes (deployment stays single-instance), delivery state is tracked per subscriber, failed deliveries are retried durably within a bounded attempt budget, and exactly-once delivery is not guaranteed |
 | **Audit Logging** | Rotating JSON audit log (time, client IP, user, operation, object, result) |
-| **CLI Administration** | Interactive CLI for agent approval, tag management, and full agent listing |
+| **CLI Administration** | Interactive CLI for Agent listing/detail, publish/reject/deprecate/unpublish with a required remark, and tag management |
 | **Custom Extensions** | Pluggable handlers (auth, audit, decrypt, storage) and LLM providers |
 
 See [upgrade and deployment notes](docs/en/Registry%20Center%20Upgrade%20Notes.md)
@@ -68,8 +72,14 @@ See [upgrade and deployment notes](docs/en/Registry%20Center%20Upgrade%20Notes.m
 visibility, legacy-event synchronization, and container probe setup. The generic
 knowledge-graph API is pre-embedded and disabled by default; enabling it requires
 an authenticated operator and separate graph permissions. `docker-compose.yml`
-is a loopback-only development example with client authentication disabled;
-it is not a production access-policy template.
+is a loopback-only development profile that disables client-certificate
+verification while keeping token authentication and token-based owner identity
+enabled by default. Create an untracked `.env` and `etc/config/models.yaml`;
+`etc/conf/integration_credentials.conf` is tracked but must contain at least one
+enabled token entry before the compose static-bearer profile can start (the two
+bind mounts use `create_host_path: false`). Readable TLS and signing material is
+also required when those features are enabled. It is not a production
+access-policy template.
 
 ## Quick Start
 
@@ -113,7 +123,7 @@ non-interactive initialization, see [Container deployment](docs/container-deploy
 
 ### Register Your First Agent
 
-Prepare `agent-card.signed.json` with the complete AgentCard contract, register its verification public key/JKU as described in the Security Guide, and configure the content-safety model. The registry's dataSigning key signs registry output; it does not replace the registering Agent's signature. With approval enabled, publish the card before expecting discovery to return it.
+Prepare `agent-card.signed.json` with the complete AgentCard contract and register its verification public key/JKU as described in the Security Guide. Content safety uses the built-in keyword blacklist; `models.yaml` is only needed for semantic retrieval/LLM capabilities. The registry's dataSigning key signs registry output; it does not replace the registering Agent's signature. With approval enabled, publish the card before expecting discovery to return it.
 
 For the development mTLS profile above (same verified client identity must be used for later owner-scoped operations):
 
@@ -189,12 +199,18 @@ flowchart TB
 | `PUT` | `/rest/v1/registry-center/agent-cards/{org}/{name}` | Update an agent |
 | `DELETE` | `/rest/v1/registry-center/agent-cards/{org}/{name}` | Deregister an agent |
 | `POST` | `/rest/v1/registry-center/agent-cards/semantic-query` | Semantic search by task description |
+| `GET` | `/rest/v1/registry-center/agent-cards/manage` | Management list with review status and registration layer |
+| `POST` | `/rest/v1/registry-center/agent-cards/{org}/{name}/{action}` | Review action: `publish`, `reject`, `deprecate`, or `unpublish` |
+| `GET` | `/rest/v1/registry-center/agent-cards/{org}/{name}/review-status` | Review status and transition history |
+| `GET` | `/rest/v1/registry-center/operation-logs` | Operation audit log for review actions |
 | `POST` | `/rest/v1/registry-center/agent-cards-with-layer` | Layer-aware AgentCard query |
 | `GET` | `/rest/v1/registry-center/agent-cards-with-layer/{org}/{name}` | Get an AgentCard with its layer |
 | `POST` | `/rest/v1/registry-center/agent-cards-with-layer/semantic-query` | Layer-aware semantic search |
 | `GET` | `/rest/v1/registry-center/keys` | Retrieve registry signing public keys (JWK Set) |
 | `POST` | `/rest/v1/registry-center/agent-cards/{org}/{name}/heartbeat` | Report agent heartbeat |
 | `GET` | `/rest/v1/registry-center/agents/health` | Query agent health status list |
+| `GET` | `/rest/v1/registry-center/agents/health/history` | Query agent health transition history |
+| `GET` | `/rest/v1/registry-center/agents/health/stream` | Stream agent health changes (SSE) |
 | `POST` | `/rest/v1/registry-center/subscriptions` | Create a change subscription |
 | `GET` | `/rest/v1/registry-center/subscriptions` | List subscriptions |
 | `DELETE` | `/rest/v1/registry-center/subscriptions/{id}` | Delete a subscription |
@@ -240,6 +256,35 @@ Configure interactively:
 python -m agent_registry.init
 ```
 
+Database connections use `etc/conf/db/` profiles; passwords are named references to environment or `.env` secrets. See [Database configuration](docs/database-configuration.md). Legacy connection files are not runtime sources.
+
+## CLI Administration
+
+Start the interactive CLI:
+
+```bash
+python -m agent_registry.cli
+```
+
+Common commands:
+
+```bash
+# Agent management
+agent-registry> agent list                        # List all Agents
+agent-registry> agent get -o MyOrg -n "My Agent"  # Show Agent details
+agent-registry> agent approval -o MyOrg -n "My Agent" -r "Approved"  # Publish a pending Agent
+agent-registry> agent reject -o MyOrg -n "My Agent" -r "Description mismatch"  # Reject a pending Agent
+agent-registry> agent deprecate -o MyOrg -n "My Agent" -r "Replaced"  # Deprecate an Agent
+agent-registry> agent unpublish -o MyOrg -n "My Agent" -r "Needs review"  # Return a published Agent to pending review
+agent-registry> agent set-tags -o MyOrg -n "My Agent" -t tag1,tag2  # Set tags
+
+# Tag management
+agent-registry> tag create --name mytag           # Create a tag
+agent-registry> tag list                          # List tags
+agent-registry> tag update --id <uuid> --name newname  # Rename a tag
+agent-registry> tag delete --id <uuid>            # Delete a tag
+```
+
 ## Documentation
 
 | Document | Description |
@@ -248,10 +293,17 @@ python -m agent_registry.init
 | [Development Guide](docs/en/Registry%20Center%20Development%20Guide.md) | Architecture, registration workflow, custom LLM/handler extensions |
 | [API Reference](docs/en/Registry%20Center%20API%20Reference.md) | Full REST API specification with request/response examples |
 | [Security Guide](docs/en/Registry%20Center%20Security%20Guide.md) | TLS, access control, audit logging, content safety, certificate tooling |
+| [Integration Guide](docs/en/Registry%20Center%20Integration%20Guide.md) | Third-party OAuth 2.0 integration, token acquisition, and listener permissions |
+| [Upgrade Notes](docs/en/Registry%20Center%20Upgrade%20Notes.md) | Release behavior changes, security migrations, and operational constraints |
 | [GCP Containerized Deployment Guide](docs/en/Registry%20Center%20GCP%20Containerized%20Deployment%20Guide.md) | Containerized deployment of Registry Center on Google Cloud Platform |
+| [Container Deployment](docs/container-deployment.md) | Image build, runtime mounts, non-root execution, and probes |
+| [Database Configuration](docs/database-configuration.md) | Shared DB profile layout and credential references |
+| [Transport and Authentication Contract](docs/transport-runtime.md) | Transport, caller identity, and listener responsibilities |
 | [LLM Config](etc/config/README_en.md) | LLM configuration file reference |
 
 > For Chinese documentation, see [中文 README](README_zh.md) or [docs/zh/](docs/zh/).
+>
+> Additional design notes (Chinese): [Review state machine design](docs/zh/注册中心审核状态机设计.md), [Agent layer registration release note](docs/zh/注册中心Agent层级注册Release Note.md), and [Knowledge Graph API implementation notes](KNOWLEDGE_GRAPH_API_IMPLEMENTATION.md).
 
 ## Deployment
 
@@ -264,7 +316,7 @@ This project is delivered as **source code only**. Users are responsible for:
    and keys (service-account ACLs on Windows). Keep signing material separate:
    `python -m generate_selfsign_cert etc/sign_cert dataSigning` matches the public `jwk_*` template.
 3. **Configure** via `python -m agent_registry.init`
-4. **Integrate** authentication, authorization, and database infrastructure from the host system
+4. **Integrate** the identity provider, certificates/keys, and database infrastructure from the host environment
 5. **Set minimal file permissions** (e.g., files `400`, directories `700`)
 
 > **Warning:** This is an internal system module. Do not expose it to the public internet without additional firewall, WAF, and authentication layers.
@@ -276,8 +328,6 @@ This project is delivered as **source code only**. Users are responsible for:
 - Max 100 registered agents (configurable via `agent.num.max`)
 - 1 MB request body limit
 - AgentCards must not contain personal data or sensitive credentials
-
-Connections use `etc/conf/db/` profiles; passwords are named references to environment or `.env` secrets. See [Database configuration](docs/database-configuration.md). Legacy connection files are not runtime sources.
 
 ## License
 

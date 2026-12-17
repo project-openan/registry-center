@@ -22,6 +22,7 @@ SPDX-License-Identifier: Apache-2.0
 <p align="center">
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.12+-blue.svg" alt="Python"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-green.svg" alt="License"></a>
+  <img src="https://img.shields.io/badge/version-v1.2.0-blue.svg" alt="Version">
 </p>
 
 <p align="center">
@@ -33,6 +34,8 @@ SPDX-License-Identifier: Apache-2.0
 <p align="center">
   <a href="./README.md">English</a>
 </p>
+
+> **当前版本：** v1.2.0（26-winter）
 
 ---
 
@@ -50,7 +53,8 @@ SPDX-License-Identifier: Apache-2.0
 |------|------|
 | **AgentCard 管理** | 注册、查询（按名称/组织）、更新、注销 Agent 描述信息 |
 | **语义检索** | 基于 LLM 对已发布 AgentCard 做自然语言任务匹配；模型故障返回 503。旧版 Milvus 向量模式仍为实验特性，不具备 SQL 侧的审批/所有权同等能力：相关端点返回 503 而不是空结果 |
-| **审核流程** | 可选的人工审核机制——Agent 注册后状态为 `registered`，管理员审批后变为 `published` |
+| **审核流程** | 可选人工审核流程：发布、驳回、弃用、下线均须填写审核备注，可查询审核轨迹 |
+| **登记层级** | 每张卡片可选厂商自定义层级元数据，支持按层级查询与语义检索 |
 | **标签管理** | 独立的标签实体，支持完整 CRUD，可分配给 Agent |
 | **TLS 安全通信** | TLS 1.2/1.3，强密码套件，支持双向 TLS 客户端证书校验 |
 | **签名验证** | 基于 JWS 的 AgentCard 完整性校验（RS256、ES256），支持静态 JWK 文件和动态 `jku` 查询。`jku` 查询受运维配置的主机白名单约束（`etc/conf/server.conf` 的 `jwk_allowlist`，或 `REGISTRY_JWK_ALLOWLIST`）；未配置白名单时 `jku` 路径关闭（fail closed），仅使用后端密钥 |
@@ -58,15 +62,19 @@ SPDX-License-Identifier: Apache-2.0
 | **内容安全** | Prompt 注入关键词和高危 Skill 描述的黑名单过滤（默认启用，不可关闭） |
 | **流控限流** | 按接口粒度的速率限制（可配置：50–100 次/秒，JWK 端点：10 次/秒）和并发控制 |
 | **心跳检测** | Agent 周期上报存活状态，可配置失败阈值与宽限期，及时发现离线 Agent |
-| **变更广播** | 向运维白名单内的目的地址尽力投递 Webhook（HMAC 签名、防抖、限流、Outbox 持久化、版本号对账）；SQL 持久化模式下版本号按提交顺序分配（部署形态仍为单实例），交付状态按订阅者分别记录，暂不保证失败后的自动重试与恰好一次语义 |
+| **变更广播** | 向运维白名单内的目的地址尽力投递 Webhook（HMAC 签名、防抖、限流、Outbox 持久化、版本号对账）；SQL 持久化模式下版本号按提交顺序分配（部署形态仍为单实例），交付状态按订阅者分别记录，失败交付在有限尝试预算内持久重试，但不保证恰好一次语义 |
 | **日志审计** | 滚动 JSON 格式审计日志，记录操作六要素（时间、客户端IP、用户、操作、对象、结果） |
-| **CLI 管理** | 交互式命令行工具，支持 Agent 审批、标签管理、全量 Agent 查询 |
+| **CLI 管理** | 交互式命令行工具，支持 Agent 列表/详情、带必填备注的发布/驳回/弃用/下线审核以及标签管理 |
 | **自定义扩展** | 可插拔的处理器（认证、审计、解密、存储）和大模型（LLM）提供者 |
 
 身份配置、审批可见性、历史事件同步与容器探针配置见[升级与部署说明](docs/zh/注册中心升级与部署说明.md)
 （[English](docs/en/Registry%20Center%20Upgrade%20Notes.md)）。通用知识图谱接口已预置且默认关闭，
-启用需要经过认证的运维身份和独立的图库权限。`docker-compose.yml` 是仅绑定回环地址、且关闭客户端
-认证的开发示例，不作为生产访问策略模板。
+启用需要经过认证的运维身份和独立的图库权限。`docker-compose.yml` 是仅绑定回环地址的开发配置：
+关闭客户端证书校验，但默认保留 Token 认证和基于 Token 的 owner 身份；需要在本地创建未入库的
+`.env` 和 `etc/config/models.yaml`。`etc/conf/integration_credentials.conf` 是已入库模板，
+需填入至少一个启用的 token 凭据条目后，compose 的 static-bearer 配置才能启动（后两个 bind
+mount 设置了 `create_host_path: false`）；启用 TLS/签名时还需可读的证书与签名材料。它不作为
+生产访问策略模板。
 
 ## 快速开始
 
@@ -110,7 +118,7 @@ Docker/Podman 打包、运行时凭据挂载、端口优先级及非交互初始
 
 ### 注册第一个 Agent
 
-按完整 AgentCard 契约准备 agent-card.signed.json，按安全能力指南配置注册 Agent 的验签公钥/JKU，并配置内容安全模型。注册中心 dataSigning 密钥用于中心输出签名，不替代注册 Agent 自身签名。开启审核时，需发布后才能在发现接口查到卡片。
+按完整 AgentCard 契约准备 agent-card.signed.json，按安全能力指南配置注册 Agent 的验签公钥/JKU。内容安全使用内置关键词黑名单；`models.yaml` 仅在需要语义检索/LLM 能力时配置。注册中心 dataSigning 密钥用于中心输出签名，不替代注册 Agent 自身签名。开启审核时，需发布后才能在发现接口查到卡片。
 
 上述开发 mTLS 配置可这样调用；后续所有者操作需使用相同已验证客户端身份：
 
@@ -186,9 +194,18 @@ flowchart TB
 | `PUT` | `/rest/v1/registry-center/agent-cards/{org}/{name}` | 更新指定 Agent |
 | `DELETE` | `/rest/v1/registry-center/agent-cards/{org}/{name}` | 注销指定 Agent |
 | `POST` | `/rest/v1/registry-center/agent-cards/semantic-query` | 按任务描述语义检索 Agent |
+| `GET` | `/rest/v1/registry-center/agent-cards/manage` | 管理列表（含审核状态与登记层级） |
+| `POST` | `/rest/v1/registry-center/agent-cards/{org}/{name}/{action}` | 审核操作：`publish`、`reject`、`deprecate` 或 `unpublish` |
+| `GET` | `/rest/v1/registry-center/agent-cards/{org}/{name}/review-status` | 审核状态与状态变更历史 |
+| `GET` | `/rest/v1/registry-center/operation-logs` | 审核操作审计日志 |
+| `POST` | `/rest/v1/registry-center/agent-cards-with-layer` | 按层级查询 AgentCard |
+| `GET` | `/rest/v1/registry-center/agent-cards-with-layer/{org}/{name}` | 查询带层级的 AgentCard 详情 |
+| `POST` | `/rest/v1/registry-center/agent-cards-with-layer/semantic-query` | 带层级的语义检索 |
 | `GET` | `/rest/v1/registry-center/keys` | 获取注册中心验签公钥（JWK Set） |
 | `POST` | `/rest/v1/registry-center/agent-cards/{org}/{name}/heartbeat` | Agent 心跳上报 |
 | `GET` | `/rest/v1/registry-center/agents/health` | 查询 Agent 健康状态列表 |
+| `GET` | `/rest/v1/registry-center/agents/health/history` | 查询 Agent 健康状态变更历史 |
+| `GET` | `/rest/v1/registry-center/agents/health/stream` | 订阅 Agent 健康状态变更（SSE） |
 | `POST` | `/rest/v1/registry-center/subscriptions` | 创建变更订阅 |
 | `GET` | `/rest/v1/registry-center/subscriptions` | 查询订阅列表 |
 | `DELETE` | `/rest/v1/registry-center/subscriptions/{id}` | 删除订阅 |
@@ -228,6 +245,8 @@ AOC 签名服务用 `provider: aoc_signed`，并在 `auth` 下填写 `app_key_en
 python -m agent_registry.init
 ```
 
+数据库连接统一使用 `etc/conf/db/` 模板，密码由 `.env` / 环境变量引用；参见 [Database configuration / 数据库配置](docs/database-configuration.md)。旧连接配置不再作为运行时来源。
+
 ## CLI 管理
 
 启动交互式命令行：
@@ -241,7 +260,10 @@ python -m agent_registry.cli
 # Agent 管理
 agent-registry> agent list                        # 查询全量 Agent
 agent-registry> agent get -o MyOrg -n "My Agent"  # 查询 Agent 详情
-agent-registry> agent approval -o MyOrg -n "My Agent"  # 审核 Agent
+agent-registry> agent approval -o MyOrg -n "My Agent" -r "同意发布"  # 发布待审核 Agent
+agent-registry> agent reject -o MyOrg -n "My Agent" -r "描述与实测不符"  # 驳回待审核 Agent
+agent-registry> agent deprecate -o MyOrg -n "My Agent" -r "已被新版本替代"  # 弃用 Agent
+agent-registry> agent unpublish -o MyOrg -n "My Agent" -r "修改后需重新审核"  # 已发布 Agent 退回待审核
 agent-registry> agent set-tags -o MyOrg -n "My Agent" -t tag1,tag2  # 设置标签
 
 # 标签管理
@@ -259,8 +281,15 @@ agent-registry> tag delete --id <uuid>            # 删除标签
 | [开发指南](docs/zh/注册中心开发指南.md) | 系统架构、Agent 注册流程、语义检索、自定义 LLM/处理器扩展 |
 | [API 参考](docs/zh/注册中心API参考.md) | 完整 REST 接口规范，含请求参数、响应格式、状态码 |
 | [安全能力指南](docs/zh/注册中心安全能力指南.md) | TLS 通信、访问控制、日志审计、内容安全、证书工具 |
+| [系统集成指南](docs/zh/注册中心系统集成指南.md) | 第三方 OAuth 2.0 接入、取 token 与接入端口权限 |
+| [升级与部署说明](docs/zh/注册中心升级与部署说明.md) | 版本行为变化、安全迁移与运维约束 |
 | [GCP 容器化部署指南](docs/zh/注册中心GCP容器化部署指南.md) | 在 Google Cloud Platform 上容器化部署注册中心 |
+| [容器部署](docs/container-deployment.md) | 镜像构建、运行时挂载、非 root 运行与探针 |
+| [数据库配置](docs/database-configuration.md) | 数据库 profile 布局与凭据引用 |
+| [传输与认证配置](docs/transport-runtime.md) | 传输、调用者身份与监听器职责 |
 | [LLM 配置说明](etc/config/README_zh.md) | LLM 配置文件字段说明与示例 |
+
+> 补充设计说明：[注册中心审核状态机设计](docs/zh/注册中心审核状态机设计.md)、[注册中心 Agent 层级注册 Release Note](docs/zh/注册中心Agent层级注册Release Note.md)、[知识图谱 API 实现说明](KNOWLEDGE_GRAPH_API_IMPLEMENTATION.md)。
 
 ## 部署说明
 
@@ -273,7 +302,7 @@ agent-registry> tag delete --id <uuid>            # 删除标签
    签名材料独立生成：`python -m generate_selfsign_cert etc/sign_cert dataSigning`，
    与公开模板中的 `jwk_*` 路径匹配。
 3. **交互式配置**：`python -m agent_registry.init`
-4. **集成安全基础设施**：客户系统需提供认证、鉴权、用户管理、加解密、数据库等能力
+4. **集成安全基础设施**：由部署方提供身份提供方、证书/密钥、数据库等基础设施，并在注册中心配置相应认证与授权策略
 5. **权限最小化**：文件权限 `400`，目录权限 `700`，可执行 `.sh` 文件 `500`
 
 > **注意：** 本模块用于内部系统集成，不可直接开放到公网，如需公网部署需同步提供防火墙、WAF、Web 认证等安全能力。
@@ -289,6 +318,3 @@ agent-registry> tag delete --id <uuid>            # 删除标签
 ## 许可证
 
 本项目基于 **Apache License 2.0** 开源协议。详见 [LICENSE](LICENSE)。
-
-
-数据库连接统一使用 `etc/conf/db/` 模板，密码由 `.env` / 环境变量引用；参见 [Database configuration / 数据库配置](docs/database-configuration.md)。旧连接配置不再作为运行时来源。

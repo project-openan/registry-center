@@ -80,18 +80,28 @@ Mount TLS material under `/opt/registry-center/etc/ssl:ro`: server.cer,
 server_key.pem (encrypted key), cert_pwd (key password), trust.cer (CA bundle).
 Keep directory mode `0700` and file mode `0600`, readable by UID 10001; secure
 controller-managed group-readable mounts are also accepted. Signing material
-and signature validation are independent: configure/mount them according to the
-security guide rather than disabling them to bypass startup errors.
+and signature validation are independent: configure and mount them according to
+the security guide before startup. Missing signing files are currently logged
+and signing is disabled rather than failing startup, so a healthy container can
+emit unsigned cards.
 
 For mTLS health probes, supply a dedicated client certificate/key via
 `REGISTRY_HEALTHCHECK_CLIENT_CERT` and `REGISTRY_HEALTHCHECK_CLIENT_KEY`.
 `REGISTRY_HEALTHCHECK_HOST` defaults to `127.0.0.1`; the server certificate must
-have a matching IP SAN, or set a matching resolvable DNS name. The probe verifies
-the CA and hostname and never disables TLS verification.
+have a matching IP SAN, or set a matching resolvable DNS name.
+
+The image ships `owner.isolation.enabled=true` with
+`owner.validation.mode=relaxed`. Set `owner.validation.mode=strict` when the
+deployment must require a verified owner identity.
+
+The probe verifies the CA and hostname and never disables TLS verification.
 
 生产必须提供证书、签名配置及可靠身份来源。只读证书挂载不会因尝试 chmod 而导致
 安全权限已满足的部署失败；无法调整且不安全的权限仍会拒绝启动。mTLS 探针必须
-有专用客户端凭据，服务证书 SAN 要匹配探针主机名/IP。
+有专用客户端凭据，服务证书 SAN 要匹配探针主机名/IP。镜像默认
+`owner.isolation.enabled=true`、`owner.validation.mode=relaxed`，要求已验证 owner
+的生产部署请显式改为 `strict`。签名材料缺失会记录告警并以签名关闭状态启动，
+上线前应准备全部签名材料。
 
 ## Explicit local HTTP demo / 显式本地 HTTP 演示
 

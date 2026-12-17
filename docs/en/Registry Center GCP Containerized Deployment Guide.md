@@ -19,6 +19,8 @@ SPDX-License-Identifier: Apache-2.0
 
 # Registry Center - Google Cloud Platform Containerized Deployment Guide
 
+> Applies to Registry Center v1.2.0 (26-winter).
+
 This script is **development-only**, not a production owner-identity deployment.
 Without `-DevelopmentOnly` it fails before creating cloud resources. The demo
 explicitly disables owner isolation/signing and requires Cloud Run IAM access
@@ -220,9 +222,12 @@ After making code changes, run `.\deploy-all.ps1 -DevelopmentOnly` again to upda
 **Q: How do I shut down the service (to save costs)?**
 
 ```powershell
-gcloud run services delete registry-center --region=asia-east1
-gcloud sql instances delete registry-center-db
+gcloud run services delete registry-center --region=asia-east1 --project="YOUR_PROJECT_ID"
+gcloud sql instances delete registry-center-db --project="YOUR_PROJECT_ID"
 ```
+
+Add `--project` to avoid relying on a default gcloud project, and replace the
+resource names if the deployment used a custom `-ServiceName`.
 
 **Q: What is the estimated cost?**
 

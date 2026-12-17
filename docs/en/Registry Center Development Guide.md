@@ -18,6 +18,8 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # Registry Center Development Guide
 
+> Applies to Registry Center v1.2.0 (26-winter).
+
 ## Feature Overview
 
 Registry Center is a service focused on unified Agent management, enabling users to centrally register and manage Agents from different vendors, achieving controlled access and maintenance of multi-source Agents. It is designed for unified AgentCard registration and management in multi-vendor, multi-agent interaction scenarios within the A2A-T domain.
@@ -98,28 +100,7 @@ Registry Center is a service focused on unified Agent management, enabling users
     pip install -r requirements.txt
     ```
 
-4. Configure the service
-
-    Run the initialization command for interactive configuration:
-
-    ```bash
-    python -m agent_registry.init
-    ```
-
-    Configuration items include:
-    - HTTPS enable setting
-    - TLS certificate path configuration
-    - Signing certificate configuration
-    - Signature verification toggle
-    - Agent approval toggle
-    - Storage mode configuration (file/postgresql/mysql/gauss/sqlite)
-
-    Configuration file paths:
-    - Service configuration: `etc/conf/server.conf`
-    - Persistence configuration: `etc/conf/persistence.conf`
-    - LLM configuration: model definitions in `etc/config/models.yaml`, secrets in `.env` or the process environment (see [Appendix 4](#appendix-4-llm-configuration-guide))
-
-5. Certificate preparation
+4. Prepare certificates and signing material
 
     Place certificate files into the `etc/ssl/` directory:
     ```
@@ -134,6 +115,41 @@ Registry Center is a service focused on unified Agent management, enabling users
     chmod 400 etc/ssl/*
     chmod 700 etc/ssl/
     ```
+
+    If signing is enabled, also prepare the independent signing certificate,
+    private key and passphrase files referenced by `jwk_cert_path` and
+    `jwk_private_key_path` (development example: `etc/sign_cert/`); see
+    [Providing Registry Center Signature](./Registry%20Center%20Security%20Guide.md#providing-registry-center-signature).
+    The initialization wizard validates these paths and requires the files to exist.
+
+5. Configure the service
+
+    Run the initialization command for interactive configuration:
+
+    ```bash
+    python -m agent_registry.init
+    ```
+
+    The wizard validates the configured TLS, signing and JWK certificate paths and
+    requires them to exist, so prepare the files before running it. If the key path
+    is unchanged and the existing config already names a password file, it keeps
+    that path (the shipped config uses `etc/ssl/cert_pwd`); only when the key path
+    changes or no password-file path exists does it generate `<key-stem>_pwd` and
+    record it in `ssl_keyfile_password` or `jwk_private_key_password`. Use the
+    final configured path.
+
+    Configuration items include:
+    - HTTPS enable setting
+    - TLS certificate path configuration
+    - Signing certificate configuration
+    - Signature verification toggle
+    - Agent approval toggle
+    - Storage mode configuration (file/postgresql/mysql/gauss/sqlite)
+
+    Configuration file paths:
+    - Service configuration: `etc/conf/server.conf`
+    - Persistence configuration: `etc/conf/persistence.conf`
+    - LLM configuration: model definitions in `etc/config/models.yaml`, secrets in `.env` or the process environment (see [Appendix 4](#appendix-4-llm-configuration-guide))
 
 6. Configure the LLM
 
@@ -169,41 +185,34 @@ This scenario describes how to register an Agent with the Registry Center, inclu
 
 The Registry Center system architecture is as follows:
 
+```mermaid
+flowchart TB
+    subgraph Client["Client (Agent Provider)"]
+        direction LR
+        C1["Build AgentCard"] --> C2["Generate signature"] --> C3["Send REST API request"]
+    end
+
+    subgraph Verify["Registry Center Service · request verification"]
+        direction LR
+        S1["TLS verification"] --> S2["AgentCard signature verification"] --> S3["Security checks<br/>(prompt injection, high-risk skills, limits)"]
+    end
+
+    subgraph Register["Registry Center Service · registration and review"]
+        direction LR
+        S4["RegistryCore"] --> S5["Persistence"] --> S6["Approval flow<br/>(optional)"]
+    end
+
+    subgraph Storage["Storage Layer"]
+        direction LR
+        D1[("File<br/>(default)")] ~~~ D2[("PostgreSQL / GaussDB / MySQL / SQLite")] ~~~ D3[("VectorDB<br/>(experimental)")]
+    end
+
+    Client -->|"HTTPS/TLS"| Verify
+    Verify --> Register
+    Register --> Storage
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                     Client (Agent Provider)                      │
-│  ┌─────────────┐    ┌─────────────┐    ┌─────────────────┐       │
-│  │ AgentCard   │ -> │ Signature   │ -> │ REST API        │       │
-│  │ Construction│    │ Generation  │    │ Request         │       │
-│  └─────────────┘    └─────────────┘    └─────────────────┘       │
-└─────────────────────────────────────────────────────────────────┘
-                              │
-                              │ HTTPS/TLS
-                              ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                   Registry Center Service                        │
-│  ┌─────────────┐    ┌─────────────┐    ┌─────────────────┐       │
-│  │ TLS         │ -> │ Signature   │ -> │ Security Check  │       │
-│  │ Verification│    │ Verification│    │ (Prompt Inject, │       │
-│  │             │    │             │    │  etc.)          │       │
-│  └─────────────┘    └─────────────┘    └─────────────────┘       │
-│                              │                                   │
-│                              ▼                                   │
-│  ┌─────────────┐    ┌─────────────┐    ┌─────────────────┐       │
-│  │ Agent       │ -> │ Persistence │ -> │ Approval Flow   │       │
-│  │ Registry    │    │             │    │ (Optional)      │       │
-│  └─────────────┘    └─────────────┘    └─────────────────┘       │
-└─────────────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                       Storage Layer                              │
-│  ┌─────────────┐    ┌─────────────┐    ┌─────────────────┐       │
-│  │ File        │    │ PostgreSQL  │    │ VectorDB        │       │
-│  │ (Default)   │    │             │    │ (Optional)      │       │
-│  └─────────────┘    └─────────────┘    └─────────────────┘       │
-└─────────────────────────────────────────────────────────────────┘
-```
+
+The authoritative backend is selected by `persistence.mode`; `use_vectordb=true` selects the experimental VectorDB mode, which replaces the authoritative record store.
 
 Core Component Description:
 - **Agent Registry**: Core registration logic, manages CRUD operations for AgentCards
@@ -215,20 +224,12 @@ Core Component Description:
 
 Agent registration development flow:
 
-```
-1. Build AgentCard
-      │
-      ▼
-2. Generate AgentCard Signature (Optional)
-      │
-      ▼
-3. Configure Verification Public Key (if signature verification is enabled)
-      │
-      ▼
-4. Send Registration Request
-      │
-      ▼
-5. Verify Registration Result
+```mermaid
+flowchart TB
+    A["1. Build AgentCard"] --> B["2. Generate AgentCard signature<br/>(required by default)"]
+    B --> C["3. Configure verification public key<br/>(if verification is enabled)"]
+    C --> D["4. Send registration request"]
+    D --> E["5. Verify registration result"]
 ```
 
 ### Interface Description
@@ -288,30 +289,35 @@ For detailed interface parameters, please refer to [Registry Center API Referenc
 
     Notes:
     - The combination of `name` and `provider.organization` serves as the unique identifier and cannot be registered more than once.
-    - `description` length limit: 1~1000 characters.
-    - `skills`: maximum 100, each skill description up to 4096 characters.
+    - `description`: maximum 1000 characters (the current runtime does not reject an empty value).
+    - `skills`: maximum 100 skills; each skill's JSON serialization is limited to 4096 characters (an empty list is accepted).
+    - `provider.organization` must be a single path segment (no `/`, `\`, `.` or `..`) without dangerous characters.
     - Prompt injection keywords and high-risk skill descriptions are prohibited. See [AgentCard Security Specification](./Registry%20Center%20Security%20Guide.md) for details.
 
-2. Generate a signature (optional)
+2. Generate a signature
 
-    If signature verification is required, generate a signature for the AgentCard:
+    Signature verification is enabled by default (`signature_validation_enabled=true`),
+    and an unsigned card is rejected with 401. Generate a signature unless
+    verification is explicitly disabled for development:
 
     ```python
-    from a2a.utils.signing import create_signer
+    from a2a.utils.signing import create_agent_card_signer
     from cryptography.hazmat.primitives import serialization
     
     # Load private key
     with open("sign_key.pem", "rb") as f:
         private_key = serialization.load_pem_private_key(f.read(), password=None)
     
-    # Create signer and sign
-    signer = create_signer(private_key, "RS256")
+    # The kid must match the verification public key configured below.
+    signer = create_agent_card_signer(private_key, {"kid": "test-key-1", "alg": "RS256"})
     signed_agent_card = signer(agent_card)
     ```
 
     Signature requirements:
     - Supported algorithms: RS256, ES256
+    - The protected header's `kid` must match the `kid` in the verification public key file configured in step 3
     - The corresponding public key must be configured at `etc/sign_verify/jwks/{org}/{agent_name}.json` in the Registry Center
+    - The file name must exactly match the AgentCard `name` (including spaces) and its parent directory must match `provider.organization`
 
 3. Configure the verification public key
 
@@ -320,7 +326,7 @@ For detailed interface parameters, please refer to [Registry Center API Referenc
     ```bash
     # Public key file format: JWK Set
     mkdir -p etc/sign_verify/jwks/Huawei
-    cat > etc/sign_verify/jwks/Huawei/TestAgent.json << 'EOF'
+    cat > "etc/sign_verify/jwks/Huawei/RAN Energy Saving Agent.json" << 'EOF'
     {
       "keys": [
         {
@@ -342,18 +348,11 @@ For detailed interface parameters, please refer to [Registry Center API Referenc
     
     ```python
     import requests
-    import json
+    from google.protobuf.json_format import MessageToDict
     
-    # Serialize AgentCard
-    agent_dict = {
-        "name": "RAN Energy Saving Agent",
-        "description": "Responsible for autonomous closed-loop RAN energy efficiency optimization",
-        "version": "1.0.0",
-        "provider": {"organization": "Huawei", "url": ""},
-        "skills": [...],
-        "capabilities": {"streaming": True, "push_notifications": False},
-        "supported_interfaces": [...]
-    }
+    # Serialize the signed AgentCard. If verification is explicitly disabled,
+    # serialize agent_card instead.
+    agent_dict = MessageToDict(signed_agent_card, preserving_proto_field_name=True)
     
     # Send request
     response = requests.post(
@@ -399,7 +398,8 @@ curl -k --cert client.cer --key client_key.pem \
 
 ```bash
 # Get Registry Center public key
-curl -k https://127.0.0.1:5000/rest/v1/registry-center/keys
+curl -k --cert client.cer --key client_key.pem \
+  https://127.0.0.1:5000/rest/v1/registry-center/keys
 
 # Verify AgentCard signature validity (test via registration interface)
 ```
@@ -421,14 +421,9 @@ The semantic search scenario is used to intelligently match the most suitable Ag
 
 ### Development Flow
 
-```
-1. Build Task Description
-      │
-      ▼
-2. Send Semantic Search Request
-      │
-      ▼
-3. Retrieve Matching Agent List
+```mermaid
+flowchart LR
+    A["1. Build task description"] --> B["2. Send semantic search request"] --> C["3. Retrieve matching Agent list"]
 ```
 
 ### Development Steps
@@ -468,7 +463,7 @@ The semantic search scenario is used to intelligently match the most suitable Ag
     Notes:
     - Search is based on semantic matching of the Agent's description and skills.
     - An LLM is used for intelligent filtering.
-    - Returns a maximum of top_n matching results.
+    - Passes top_n to the selection model as the requested result limit; the current implementation does not enforce it as a hard result cap.
 
 ## CLI Management Scenario
 
@@ -493,7 +488,7 @@ The Registry Center provides a CLI command-line tool for local management of Age
     # Query Agent details
     agent get --agent-name "RAN Energy Saving Agent" --org "Huawei"
 
-    # Approve an Agent (requires approval feature to be enabled)
+    # Publish a pending Agent (remark required; review actions do not depend on the approval switch)
     agent approval -n "RAN Energy Saving Agent" --org "Huawei" --remark "Documentation matches the card"
     agent reject -n "RAN Energy Saving Agent" --org "Huawei" --remark "Description does not match the test"
     agent deprecate -n "RAN Energy Saving Agent" --org "Huawei" --remark "Replaced by a new version"
@@ -609,8 +604,9 @@ persistence.mode=postgresql
     # card listings, ownership, metadata and timestamps report HTTP 503
     # (AuthoritativeStoreUnavailable) instead of silently returning empty
     # values. Updates and deregistration are refused too, because they could not
-    # announce themselves to the change feed. Registration and exact card lookup
-    # still work, so the collection can be populated and read by key.
+    # announce themselves to the change feed. Registration, duplicate/quota checks
+    # and the internal RegistryCore.get_by_key still work; ordinary HTTP read
+    # endpoints, including GET /agent-cards/{organization}/{name}, return 503.
     # Do not enable this in production; set startup.strict.storage=true to make
     # the process refuse to start in this mode.
     # The intended "authoritative store + rebuildable index" layering is a
@@ -689,28 +685,14 @@ The system adopts the registry pattern, with core components shown in Table 2:
 | Default Handlers | Provide built-in implementations for common operations |
 | Custom Handlers | User-extended implementations that override default behavior |
 
-```
-┌─────────────────┐
-│  Business Caller │
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│ HandlerRegistry │◄──── Register custom handlers
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│   BaseHandler   │
-│ (Abstract Base) │
-└────────┬────────┘
-     ┌───┴───┬───────────────┐
-     ▼       ▼               ▼
-┌───────┐ ┌───────┐  ┌───────────┐
-│Default│ │Default│  │  Custom   │
-│Handler│ │Handler│  │  Handler  │
-│   1   │ │   2   │  │     3     │
-└───────┘ └───────┘  └───────────┘
+```mermaid
+flowchart TB
+    Caller["Business caller"] --> Registry["HandlerRegistry"]
+    Registry --> Base["BaseHandler<br/>(abstract base)"]
+    Base --> D1["Default handler 1"]
+    Base --> D2["Default handler 2"]
+    Base --> Custom["Custom handler"]
+    Custom -.->|"register custom handler"| Registry
 ```
 
 **Figure 1** Handler Invocation Flow
@@ -757,26 +739,15 @@ The system adopts a configuration-driven, single generic HTTP client architectur
 | AUTH_STRATEGIES | Pluggable authentication strategy registry (dict), add custom sign/auth functions as needed |
 | model_sources.py | models.yaml source, named secret references and extensible provider profiles |
 
-```
-┌─────────────────────┐
-│   Business Caller    │
-└──────────┬──────────┘
-           │
-           ▼
-┌─────────────────────┐
-│ _get_instance(key)  │◄── Singleton cache _instances dict
-│ (private factory)   │
-└──────────┬──────────┘
-           │
-           ▼
-┌─────────────────────┐
-│    GenericLLM       │◄── Single implementation, no inheritance
-│ (config-driven HTTP)│
-└──────────┬──────────┘
-           ├─── Reads models.yaml settings and named environment secrets (ModelConfig)
-           ├─── Selects auth strategy (AUTH_STRATEGIES)
-           ├─── Renders body template ($VARIABLE substitution)
-           └─── Parses response (dot/bracket path navigation)
+```mermaid
+flowchart TB
+    Caller["Business caller"] --> Factory["_get_instance(key)<br/>(private factory)"]
+    Factory --> LLM["GenericLLM<br/>(single implementation, no inheritance;<br/>config-driven HTTP client)"]
+    Cache[("_instances singleton cache")] -.-> Factory
+    LLM --> Config["Read models.yaml settings and named secrets<br/>(ModelConfig)"]
+    LLM --> Auth["Select auth strategy<br/>(AUTH_STRATEGIES)"]
+    LLM --> Body["Render request body<br/>($VARIABLE substitution)"]
+    LLM --> Parse["Parse response<br/>(dot/bracket path navigation)"]
 ```
 
 **Directory Structure:**
@@ -969,7 +940,7 @@ Restart the service after changes; model clients are cached. Use `python -m scri
 
 **Table 8** server.conf Configuration Item Description
 
-| Configuration Item | Description | Default Value           |
+| Configuration Item | Description | Shipped example (`etc/conf/server.conf.example`) |
 |--------------------|-------------|-------------------------|
 | IP | Service listening IP | 127.0.0.1 |
 | PORT | Service listening port | 5000 |
@@ -1022,10 +993,14 @@ Restart the service after changes; model clients are cached. Use `python -m scri
 | agent_to_graph_enabled | Reserved agent-to-graph switch; today it only prints one startup log line | false |
 | knowledge_graph.enabled | Enable the knowledge-graph API on the main port; while false every graph endpoint returns 404 | false |
 
-Note: the owner/identity rows above are the values shipped in the sample
-`etc/conf/server.conf`. The built-in code defaults are
-`owner.isolation.enabled=false`, `owner.validation.mode=strict`, and
-`owner.identity.mode=certificate`; see the
+Note: the table above shows the shipped `etc/conf/server.conf.example` values,
+not runtime defaults. The built-in code fallbacks differ for some keys,
+including `registry.sign.enabled=false`,
+`integration.auth.mode=static_bearer`, empty
+`integration.oauth2.introspection_uri` / `integration.token.endpoint`, and
+`owner.isolation.enabled=false`, `owner.validation.mode=strict`,
+`owner.identity.mode=certificate`. A key absent from the deployment file uses
+the code fallback; environment overrides still apply. See the
 [Security Guide](Registry%20Center%20Security%20Guide.md).
 
 Note: `${VAR:default}` placeholders are resolved by the persistence loader and by
@@ -1103,13 +1078,13 @@ are not imported as defaults. Persistence file placeholders are resolved before
 | heartbeat.sweep.interval | Seconds between background health sweeps (min 1); lower values detect status changes sooner | 10 |
 | heartbeat.offline.ttl | Seconds an offline agent is kept before auto-deregistration (min 0; 0 = never auto-remove) | 0 |
 | broadcast.debounce.window | Seconds the dispatcher buffers events before flushing them, coalescing bursts into fewer calls | 2.0 |
-| broadcast.max.events.per.second | Per-subscription webhook send rate in events/second; excess events wait rather than drop | 50 |
+| broadcast.max.events.per.second | Per-subscription webhook send rate in events/second; excess batches are marked degraded and replaced by a `SYNC_REQUIRED` summary, while the events remain available through `/changes` | 50 |
 | broadcast.webhook.timeout | Seconds allowed for one webhook POST before the attempt fails | 10 |
 | broadcast.webhook.max.retries | Retries inside one delivery batch, so total in-process attempts = retries + 1 | 5 |
 | broadcast.webhook.backoff.base | Seconds for the first retry delay; the delay is base x 2^attempt with +/-30% jitter | 2 |
 | broadcast.webhook.backoff.max | Upper bound in seconds on the exponential retry delay | 300 |
 | broadcast.outbox.retention.days | Event retention days; cleanup runs every 3600 flusher iterations (approximately `3600 * debounce.window` seconds plus processing, about two hours by default); expired rows may remain until cleanup | 7 |
-| broadcast.delivery.max.attempts | Total delivery attempts per subscription and event across restarts (min 1); once spent, the delivery is abandoned | 5 |
+| broadcast.delivery.max.attempts | Maximum durable delivery-batch attempts per subscription and event across restarts (min 1); each batch itself allows `broadcast.webhook.max.retries` in-process retries | 5 |
 | broadcast.delivery.retry.interval | Seconds between sweeps that requeue failed deliveries; 0 disables the sweep task | 60 |
 | integration.ratelimit | Requests per second allowed for one authenticated credential on the integration port, written as `N/second` or a bare N; excess returns HTTP 429 | 100/second |
 | integration.preratelimit | Pre-authentication rate per source IP, applied before credentials are checked, to slow credential guessing | 50/second |
@@ -1120,7 +1095,7 @@ are not imported as defaults. Persistence file placeholders are resolved before
 | integration.oauth2.cache_seconds | Introspection result cache duration in seconds; 0 = no caching, a positive value introduces a revocation visibility delay | 0 |
 | integration.oauth2.cache_max_entries | Capacity of the introspection result cache (must be > 0); the oldest entry is evicted first | 1024 |
 | integration.auth.scope_role.registry.read | Maps an OAuth2 or static-bearer scope to the `partner_service` caller role (read plus subscribe) | partner_service |
-| integration.auth.scope_role.registry.vendor | Maps the scope to the `vendor_agent` role (own cards only) | vendor_agent |
+| integration.auth.scope_role.registry.vendor | Maps the scope to the `vendor_agent` role (owner-guard limited to its own cards only while `owner.isolation.enabled=true`) | vendor_agent |
 | integration.auth.scope_role.registry.admin | Maps the scope to the `nms_oss` role (near-full access) | nms_oss |
 | integration.auth.scope_role.registry.audit | Maps the scope to the `analytics_tool` role (read-only plus audit pull) | analytics_tool |
 | integration.token.allowed_scopes | Space-separated scopes the registry may request from IAM for a caller; the default scope must be a subset or startup fails | registry.read registry.vendor |
@@ -1138,14 +1113,14 @@ are not imported as defaults. Persistence file placeholders are resolved before
 |------------|-------------|
 | SIG001 | signatures field missing |
 | SIG005 | Signature verification failed |
-| 400 | Parameter validation failed |
-| 401 | Signature verification failed |
-| 403 | Permission denied |
-| 404 | Agent not found |
-| 409 | Duplicate registration / Registration limit exceeded |
-| 429 | Rate limit |
+| 400 | Request body or parameter validation failed, or a required review remark is missing |
+| 401 | Caller authentication failed, or AgentCard signature verification failed |
+| 403 | Caller lacks the required role or permission, or an ownership check failed |
+| 404 | Agent or resource not found |
+| 409 | Duplicate registration, agent count limit exceeded, or an invalid review transition |
+| 429 | Rate limit exceeded |
 | 500 | Internal server error |
-| 503 | Service busy |
+| 503 | Service unavailable (for example, semantic model unavailable, no authoritative store in vector-only mode, or missing identity/signing configuration) |
 
 ### Appendix 3: Security Specification
 

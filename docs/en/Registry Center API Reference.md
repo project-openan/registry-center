@@ -18,6 +18,8 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # Registry Center API Reference
 
+> Applies to Registry Center v1.2.0 (26-winter).
+
 ## Before You Begin
 
 ### Introduction
@@ -29,11 +31,15 @@ SPDX-License-Identifier: Apache-2.0
   - **Update Specific AgentCard**: Update information of a specified AgentCard.
   - **Delete Specific AgentCard**: Delete an AgentCard that is no longer needed.
   - **Semantic Query AgentCard**: Search for matching AgentCards based on natural language semantics.
+  - **Review AgentCard**: Publish, reject, deprecate, or unpublish a card with a required remark, and query its review status/history.
+  - **Registration Layer**: Optional per-card layer metadata with layer-aware query and semantic search.
   - **Public Key Management**: Provide an API to retrieve the Registry Center's signing public key.
   - **Agent Heartbeat Reporting**: Agents periodically report liveness; the Registry Center maintains health status based on heartbeats.
   - **Agent Health Query**: Query the health status list of heartbeat-monitored Agents.
+  - **Agent Health History and Stream**: Query health transitions and subscribe to live health changes.
   - **Change Subscription Management**: Create, query, and delete registry change broadcast subscriptions.
   - **Change Reconciliation**: Pull registry change events by version number so subscribers can catch up.
+  - **Operation Log**: Query the recorded review-operation trail.
 
 ### Constraints and Limitations
 
@@ -53,17 +59,23 @@ AgentCard JWS signatures are independent. Disabling peer-certificate verificatio
 
 | Listener | Caller identity | Operation boundary |
 | --- | --- | --- |
-| Main `/rest/v1/registry-center/*` | `owner.identity.mode=token`: Bearer validated by the configured `integration.auth.*` provider | Ordinary roles discover public cards; `vendor_agent` additionally writes/heartbeats its own cards; `nms_oss` has administrative access. Existing owner guards still apply. |
+| Main `/rest/v1/registry-center/*` | `owner.identity.mode=token`: Bearer validated by the configured `integration.auth.*` provider | Ordinary roles discover public cards; `vendor_agent` can write/heartbeat cards permitted by the owner guard (any matching card when isolation is disabled); `nms_oss` has administrative access. |
 | Main, certificate/proxy identity | Existing certificate or trusted proxy identity policy | Certificate identity requires HTTPS with client verification; only trust explicitly configured proxies. |
 | Integration `/integration/*` | Independently configured Token/mTLS provider | Role/operation-specific policy; this is not the main API port. Token acquisition is available only when the integration API/provider supports it. |
+
+In main-port Token mode, administrative endpoints—including the management list, review actions, review-status, operation-logs, subscriptions, and health list/history/stream—require the `nms_oss` role; other authenticated roles receive 403. Owner isolation does not gate these administrative routes.
 
 Example main-port discovery (`REGISTRY_API_TOKEN` comes from your configured identity provider):
 
 ```bash
 curl --cacert /secure/trust.cer \
+  --cert /secure/client.cer --key /secure/client.key \
   -H "Authorization: Bearer ${REGISTRY_API_TOKEN}" \
   https://registry.example/rest/v1/registry-center/agent-cards
 ```
+
+With `verify_client=true` (the default), include the client certificate and key;
+with `verify_client=false`, only the token is required.
 
 401 means missing/invalid/expired credentials (or an independently failed card-signature check);
 403 means verified identity without role/owner permission; 503 means required authentication,
@@ -110,15 +122,17 @@ must present a valid client certificate. See [current transport details](../tran
     | Parameter Name      | Required | Type              | Value Range                                                                                         | Default | Description               |
     |---------------------|------|-----------------|-----------------------------------------------------------------------------------------------------|-----|---------------------------|
     | name                | Yes    | string          | 1–100 characters. Must match the regular expression `^[a-zA-Z0-9_-]+(?:\s+[a-zA-Z0-9_-]+)*$`.         | -   | AgentCard name.           |
-    | description         | Yes    | string          | 1–1000 characters.                                                                                  | -   | AgentCard description.    |
-    | version             | Yes    | string          | 1–50 characters.                                                                                    | -   | AgentCard version.        |
+    | description         | Yes    | string          | Maximum 1000 characters.                                                                            | -   | AgentCard description.    |
+    | version             | Yes    | string          | Maximum 50 characters.                                                                              | -   | AgentCard version.        |
     | provider            | Yes    | reference       | See [Table 4](#table-4-agentprovider-object-parameters) for details.                                | -   | Provider information.     |
-    | skills              | Yes    | array_reference | Maximum: 100 skills; maximum JSON serialized length per skill: 4096 characters. See [Table 7](#table-7-agentskill-object-parameters) for details. | -   | Skill list.               |
+    | skills              | Yes    | array_reference | Maximum: 100 skills (an empty list is accepted); maximum JSON serialized length per skill: 4096 characters. See [Table 7](#table-7-agentskill-object-parameters) for details. | -   | Skill list.               |
     | capabilities        | Yes    | reference       | Must be present; an empty object `{}` is accepted. See [Table 5](#table-5-agentcapabilities-object-parameters) for details. | -   | AgentCard capabilities.   |
-    | supportedInterfaces | Yes    | array_reference | 1–3 interfaces. See [Table 3](#table-3-agentinterface-object-parameters) for details.              | -   | Supported protocols.      |
-    | signatures          | No    | array            | List of signatures for AgentCard integrity verification.                                           | -   | Digital signatures.       |
+    | supportedInterfaces | Yes    | array_reference | At least one interface; the registry does not enforce the 1–3 range from the A2A schema. See [Table 3](#table-3-agentinterface-object-parameters) for details. | -   | Supported protocols.      |
+    | signatures          | Conditional | array       | Required when `signature_validation_enabled=true` (default); optional when signature verification is disabled. | -   | AgentCard integrity signatures. The default configuration rejects unsigned or invalid cards with 401. |
     | defaultInputModes   | No    | array of string  | List of supported default input media types (MIME types).                                          | -   | Default input modes.      |
     | defaultOutputModes  | No    | array of string  | List of supported default output media types (MIME types).                                         | -   | Default output modes.     |
+
+  > Runtime note: the current validation enforces the maximum lengths above but does not reject empty `description` or `version`, and an empty `skills` list is accepted. `provider.organization` must be a single path segment (no `/`, `\`, `.` or `..`) and must not contain dangerous characters.
 
   <a id="table-3-agentinterface-object-parameters"></a>**Table 3** AgentInterface object parameters
 
@@ -133,7 +147,7 @@ must present a valid client certificate. See [current transport details](../tran
     | Parameter Name | Required | Type     | Value Range                              | Default | Description                                                                 |
     |:-------------|:-----|:-------|:------------------------------------------|:----|:-----------------------------------------------------------------------------|
     | organization | Yes    | string | 1–100 characters; must not be empty.       | -   | The organization name of the Agent provider, used to identify the source organization or development team of the Agent. |
-    | url          | No    | string | 1–1024 characters; must be a valid Web URL. | -   | The official website link of the Agent provider, for users to learn about the organization background or obtain technical support. |
+    | url          | No    | string | Optional; when present, 1–1024 characters and a valid Web URL. | -   | The official website link of the Agent provider, for users to learn about the organization background or obtain technical support. |
 
   <a id="table-5-agentcapabilities-object-parameters"></a>**Table 5** AgentCapabilities object parameters
 
@@ -163,6 +177,8 @@ must present a valid client certificate. See [current transport details](../tran
     | tags        | No    | array of string | -            | -   | Keyword tags for categorization and discovery, facilitating client-side retrieval and matching of skills by category.     |
     | inputModes | No    | array of string | -            | -   | List of supported input media types (MIME types).                                           |
     | outputModes | No    | array of string | -            | -   | List of supported output media types (MIME types).                                          |
+
+  > The request example below is unsigned and works only when `signature_validation_enabled=false`. With the default configuration (`true`), include a valid `signatures` entry; an unsigned or invalid card returns 401. See the [Development Guide](./Registry%20Center%20Development%20Guide.md#agent-registration-scenario) for signing.
 
 - Request Example
 
@@ -252,6 +268,7 @@ must present a valid client certificate. See [current transport details](../tran
     | results[].organization   | string  | Provider organization. |
     | results[].status         | string  | Status after registration: published (searchable) or registered (pending approval when agent_approval_enabled=true). |
     | results[].registrySigned | boolean | Whether the registry center has countersigned the card. |
+    | results[].layer          | string  | Registration layer. Present when the request uses the wrapped `{agentCard, layer}` format; legacy direct AgentCard responses omit it. |
 
 - Response Example
 
@@ -301,13 +318,14 @@ must present a valid client certificate. See [current transport details](../tran
 
 - Description
 
-  - Performs fuzzy match (substring) queries by Agent name and exact-match queries by organization.
+  - Returns only published, complete cards (and healthy cards when heartbeat hiding is enabled).
+  - Without `layer`, sending both `name` and `organization` performs an exact, case-sensitive key lookup; only `name` uses case-insensitive substring matching, and `organization` is exact.
   - Supports multi-condition combined queries (AND logic).
-  - All query parameters are optional; when no parameters are provided, all registered Agents are returned.
+  - All query parameters are optional; when no parameters are provided, all discoverable Agents are returned.
 
 - Interface Constraints
 
-  - When no parameters are provided, all registered Agents in the system are returned (default registration limit is 100).
+  - When no parameters are provided, all discoverable Agents in the system are returned (default registration limit is 100), not pending, rejected, deprecated, unhealthy-hidden, or incomplete cards.
   - When parameters are provided, results are returned based on actual matches, with a minimum of 0 results.
   - The maximum concurrency for this API on a single instance is 100.
 
@@ -325,8 +343,9 @@ must present a valid client certificate. See [current transport details](../tran
 
     | Parameter Name | Type     | Required | Default | Description                                           |
     |--------------|--------|----|-----|------------------------------------------------|
-    | name         | string | No  | -   | Agent name for fuzzy match (substring) query. Case-insensitive matching is supported. |
+    | name         | string | No  | -   | Agent name. Fuzzy (case-insensitive substring) only when `organization` is omitted; when `organization` is also supplied, both form an exact case-sensitive key match. |
     | organization | string | No  | -   | Organization name for exact-match query. Case-sensitive matching is supported. |
+    | layer        | string | No  | -   | Registration layer for exact-match filtering. Non-empty string, maximum 64 characters; case-sensitive. |
 
 - Request Example
 
@@ -591,7 +610,7 @@ must present a valid client certificate. See [current transport details](../tran
 
 - Description
 
-    Completely replace an existing Agent. This API uses the complete AgentCard data in the request body to replace all information of the existing Agent. The name and organization in the request body must match the path parameters and query parameters. The agentCards list in the request body must be non-empty; an empty list returns 422.
+    Completely replace an existing Agent. This API uses the complete AgentCard data in the request body to replace all information of the existing Agent. The name and organization in the request body must match the path parameters and query parameters. The agentCards list in the request body must be non-empty; an empty list returns 422. Updating a `rejected` card is the owner's resubmission path: the status returns to `registered` (pending review), a `resubmitted` history entry is recorded, and the card remains undiscoverable until published. A `deprecated` card cannot be updated and returns 409.
 
 - Interface Constraints
 
@@ -701,6 +720,7 @@ must present a valid client certificate. See [current transport details](../tran
     | results[].name           | string  | AgentCard name. |
     | results[].organization   | string  | Provider organization. |
     | results[].registrySigned | boolean | Whether the registry center has countersigned the card. |
+    | results[].layer          | string  | Registration layer. Present for a wrapped update that supplies a layer. |
 
 - Response Example
 
@@ -730,6 +750,7 @@ must present a valid client certificate. See [current transport details](../tran
     | 401 | Caller authentication or card signature verification failed.       |
     | 403 | Permission denied.                   |
 | 404 | Query failed, Agent not found.      |
+| 409 | The card is deprecated and cannot be updated. |
     | 422 | Update failed, AgentCard parameter validation failed. |
     | 503 | Service busy.                        |
 
@@ -831,8 +852,10 @@ must present a valid client certificate. See [current transport details](../tran
     | Parameter Name | Type     | Required | Default | Description                                                              |
     |------|--------|----|-----|-------------------------------------------------------------------|
     | task | string | Yes  | -   | Non-blank natural language task description, at most 10,000 characters. |
+    | layer | string | No | - | Registration layer for exact-match filtering. Non-empty string, maximum 64 characters; case-sensitive. |
+    | topN | integer | No | 10 | Requested result limit passed to the selection model, 1–50; the current implementation does not enforce it as a hard result cap. When the JSON body contains `layer` or `topN`, the body `topN` is used and query `top_n` is ignored. |
 
-  The main port accepts the query parameter `top_n` (default 10, integer 1–50).
+  The main port accepts the query parameter `top_n` (default 10, integer 1–50). If the JSON body contains `layer` or `topN`, the body `topN` is used (default 10) and the query `top_n` is ignored.
   The integration port accepts the JSON field `topN` with the same default and
   bounds; it rejects booleans, fractions and numeric strings rather than
   coercing or clamping them. Invalid task/count input returns 422 before any
@@ -947,7 +970,7 @@ must present a valid client certificate. See [current transport details](../tran
 
 Layer is registration metadata, not a signed AgentCard field. `agentCards` accepts either an ordinary AgentCard or a wrapper `{"agentCard": <complete signed card>, "layer": "OMC"}`. A declared layer must be a non-empty string after trimming, at most 64 characters. Missing layer for a new registration uses `unknown`; an update omitting layer preserves existing metadata. Do not alter the signed card when adding the wrapper.
 
-The ordinary `GET /rest/v1/registry-center/agent-cards` accepts an optional `layer` query filter, including with organization/name filters. `POST /agent-cards/semantic-query` also accepts `layer` and `topN` (1–50, default 10). Ordinary responses remain `agentCards`, without layer metadata.
+The ordinary `GET /rest/v1/registry-center/agent-cards` accepts an optional `layer` query filter, including with organization/name filters. `POST /agent-cards/semantic-query` also accepts `layer` and `topN` (requested result limit 1–50, default 10; not enforced as a hard cap). Ordinary responses remain `agentCards`, without layer metadata.
 
 The following routes return registration metadata. In main-port Token mode they require an `nms_oss` administrator credential; ordinary discovery/vendor roles are not sufficient. Other identity modes continue to use their configured authentication policies. Application Token authorization never bypasses required mTLS.
 
@@ -1077,11 +1100,11 @@ Non-empty `agents` items have `{"agentCard": <complete card>, "layer": "OMC"}`. 
 
 - Constraints
 
-  - `remark` is required and is recorded as the reason; a missing remark returns 400.
+  - `remark` must be non-empty and is recorded as the reason; a missing remark returns 400. The current implementation does not enforce a maximum length.
   - The request returns 409 when the current status does not allow the action, for example publishing a rejected card or applying any action to a deprecated card.
   - Repeating the current status is an idempotent no-op: it returns 200 and adds no history entry.
   - Publishing checks that the card is complete; an incomplete card returns 422 until it is updated.
-  - Every action is written to the audit log, the operation log and the status history of the card. The operator is the verified caller identity, or the client address when none is verified.
+  - Each review attempt is written to the audit log. A state-changing action also writes the operation log and the card's status history; an idempotent no-op adds no history or operation-log entry. The operator is the verified caller identity, or the client address when none is verified.
   - A deprecated card can no longer be updated: PUT returns 409 for it, so delete it and register it again.
 
 - Method
@@ -1100,7 +1123,7 @@ Non-empty `agents` items have `{"agentCard": <complete card>, "layer": "OMC"}`. 
 
     | Parameter | Mandatory | Type   | Value Range   | Default | Description |
     |-----------|-----------|--------|---------------|---------|-------------|
-    | remark    | Yes       | string | 1 to 1000 characters | - | Review reason. |
+    | remark    | Yes       | string | Non-empty string; no maximum enforced by the current implementation | - | Review reason. |
 
 - Example request
 
@@ -1141,6 +1164,96 @@ Non-empty `agents` items have `{"agentCard": <complete card>, "layer": "OMC"}`. 
     | 429 | Rate limit exceeded. |
     | 500 | Internal server error. |
     | 503 | Server busy, or no authoritative record store. |
+
+## Query Review Status
+
+- Typical Scenario
+
+    A caller with the required role needs to know where a registration is in the review process, why it was rejected, and who performed each transition.
+
+- Description
+
+    Returns the card's current review status and its transition history, newest first. The history contains the reason, operator and time of each transition where available.
+
+- Method
+
+    GET
+
+- URI
+
+    */rest/v1/registry-center/agent-cards/{organization}/{name}/review-status*
+
+- Request Parameters
+
+    Path parameters are the same as for "Report Agent Heartbeat".
+
+    | Parameter Name | Type | Required | Default | Description |
+    |----------------|------|----------|---------|-------------|
+    | limit | integer | No | 20 | Maximum history entries, 1–100 (newest first). |
+
+- Response Parameters
+
+    | Parameter | Type | Description |
+    |-----------|------|-------------|
+    | agent_name | string | AgentCard name. |
+    | organization | string | Provider organization. |
+    | status | string | Current status: `registered`, `published`, `rejected` or `deprecated`. |
+    | last_transition | object/null | Most recent transition, or `null` when no history exists. |
+    | history | array | Transition entries newest first: `from_status`, `to_status`, `reason`, `operator`, `at`. |
+
+- Status Codes
+
+    | Status code | Description |
+    |-------------|-------------|
+    | 200 | Query successful. |
+    | 401 | Authentication failed. |
+    | 403 | The caller lacks the required role. |
+    | 404 | The agent is not registered. |
+    | 422 | Invalid query parameters. |
+    | 429 | Rate limit exceeded. |
+    | 500 | Internal server error. |
+    | 503 | No authoritative record store is available. |
+
+## Query Operation Logs
+
+- Typical Scenario
+
+    An administrator inspects the recorded review-operation trail.
+
+- Description
+
+    Returns the recorded operation-log entries, oldest first. Entries are appended for state-changing review actions and include the action, operator, agent identity, status transition and remark.
+
+- Method
+
+    GET
+
+- URI
+
+    */rest/v1/registry-center/operation-logs*
+
+- Request Parameters
+
+    | Parameter | Type | Required | Default | Description |
+    |-----------|------|----------|---------|-------------|
+    | limit | integer | No | 500 | Maximum entries returned, 1–5000. |
+
+- Response Parameters
+
+    | Parameter | Type | Description |
+    |-----------|------|-------------|
+    | operationLogs | array | Operation-log entries. Review entries contain `timestamp`, `action` (for example `publish_review`), `operator`, `agent_name`, `organization`, `from_status`, `to_status` and `remark`. |
+
+- Status Codes
+
+    | Status code | Description |
+    |-------------|-------------|
+    | 200 | Query successful. |
+    | 401 | Authentication failed. |
+    | 403 | The caller lacks the required role. |
+    | 422 | Invalid query parameters. |
+    | 429 | Rate limit exceeded. |
+    | 500 | Internal server error. |
 
 ## Report Agent Heartbeat
 
@@ -1194,7 +1307,7 @@ Non-empty `agents` items have `{"agentCard": <complete card>, "layer": "OMC"}`. 
     |-------------------|---------|--------------------------------------------------------------------------|
     | heartbeat_enabled | boolean | Whether heartbeat detection is enabled.                                   |
     | interval          | int     | Expected heartbeat period (seconds). Agents should report with this period plus ±10% random jitter. |
-    | failure_threshold | int     | An Agent is marked offline after missing this many consecutive periods.    |
+    | failure_threshold | int     | Offline boundary multiplier: an Agent becomes offline after `interval * failure_threshold + grace_period`; suspect starts after `interval + grace_period` (threshold=1 skips suspect). |
     | grace_period      | int     | Suspect-state buffer duration (seconds).                                   |
     | server_time       | string  | Current server time (ISO 8601) for Agent clock alignment.                  |
     | health_status     | string  | Current health status: healthy/suspect/offline/unknown.                    |
@@ -1297,15 +1410,85 @@ Non-empty `agents` items have `{"agentCard": <complete card>, "layer": "OMC"}`. 
   | 400 | Invalid status filter value.       |
   | 500 | Query failed, internal service error. |
 
+## Query Agent Health History
+
+- Typical Scenario
+
+    An operator reviews recent health-status transitions for monitoring or an audit.
+
+- Description
+
+    Returns recent health transitions, newest first, for the requested Agent name/organization filters. Only currently publicly visible cards are returned. The response is `{"history": [...]}` with `name`, `organization`, `previous_health_status`, `health_status` and `changed_at` on each entry.
+
+- Method
+
+    GET
+
+- URI
+
+    */rest/v1/registry-center/agents/health/history*
+
+- Request Parameters
+
+    | Parameter | Type | Required | Default | Description |
+    |-----------|------|----------|---------|-------------|
+    | name | string | No | - | Filter by Agent name. |
+    | organization | string | No | - | Filter by organization. |
+    | limit | integer | No | 50 | Maximum entries, 1–500. |
+
+- Status Codes
+
+    | Status code | Description |
+    |-------------|-------------|
+    | 200 | Query successful. |
+    | 401 | Authentication failed. |
+    | 403 | The caller lacks the required role. |
+    | 422 | Invalid query parameters. |
+    | 429 | Rate limit exceeded. |
+    | 500 | Internal server error. |
+    | 503 | Heartbeat detection is disabled or no authoritative record store is available. |
+
+## Stream Agent Health Changes
+
+- Typical Scenario
+
+    A console wants real-time health updates without polling.
+
+- Description
+
+    Server-Sent Events stream. The server sends `: connected`, then `event: health_changed` frames whose data is the registry event JSON, filtered by the current public visibility rule. A `: ping` comment is sent every 15 seconds.
+
+- Method
+
+    GET
+
+- URI
+
+    */rest/v1/registry-center/agents/health/stream*
+
+- Response
+
+    `text/event-stream`
+
+- Status Codes
+
+    | Status code | Description |
+    |-------------|-------------|
+    | 200 | Stream established. |
+    | 401 | Authentication failed. |
+    | 403 | The caller lacks the required role. |
+    | 429 | Rate limit exceeded. |
+    | 503 | Heartbeat detection is disabled or no authoritative record store is available. |
+
 ## Create Change Subscription
 
 - Typical Scenario
 
-    A service operator wants real-time notifications when registry data changes (registration, update, deregistration, health changes), and first registers a callback URL through this API.
+    A service operator wants real-time notifications when registry data changes (registration, update, deregistration, health changes, review events, or reconciliation summaries), and first registers a callback URL through this API.
 
 - Description
 
-    Creates a change broadcast subscription. When matching change events occur, the Registry Center pushes events in batches to the subscriber via HTTPS callback, signed with HMAC-SHA256 for verification.
+    Creates a change broadcast subscription. When matching change events occur, the Registry Center pushes events in batches to the subscriber via HTTPS callback, signed with HMAC-SHA256 for verification. Event types are `AGENT_REGISTERED`, `AGENT_UPDATED`, `AGENT_DEREGISTERED`, `AGENT_HEALTH_CHANGED`, `AGENT_REVIEW_REJECTED`, `AGENT_REVIEW_DEPRECATED`, and `SYNC_REQUIRED`. Review events carry identity and review details without the card body; deregistration events may omit the card. `SYNC_REQUIRED` is a delivery-degradation control event and may be sent even when it is not listed in `event_types`, so subscribers must handle it.
 
 - Constraints
 
@@ -1329,7 +1512,7 @@ Non-empty `agents` items have `{"agentCard": <complete card>, "layer": "OMC"}`. 
     | Parameter    | Mandatory | Type            | Value Range                                                          | Default     | Description                                              |
     |--------------|-----------|-----------------|----------------------------------------------------------------------|-------------|----------------------------------------------------------|
     | callback_url | Yes       | string          | 1~2048 chars, HTTPS URL                                              | -           | Event callback URL.                                       |
-    | event_types  | No        | array of string | AGENT_REGISTERED/AGENT_UPDATED/AGENT_DEREGISTERED/AGENT_HEALTH_CHANGED | All types   | Event type whitelist to subscribe to.                     |
+    | event_types  | No        | array of string | AGENT_REGISTERED/AGENT_UPDATED/AGENT_DEREGISTERED/AGENT_HEALTH_CHANGED/AGENT_REVIEW_REJECTED/AGENT_REVIEW_DEPRECATED/SYNC_REQUIRED | All types   | Event type whitelist to subscribe to.                     |
     | filters      | No        | reference       | -                                                                    | -           | Filter conditions. See [Table 23](#table-23-subscription-filters). |
     | secret       | No        | string          | 1~256 chars                                                          | -           | HMAC-SHA256 signing secret, recommended; events are unsigned if omitted. |
 
@@ -1345,7 +1528,7 @@ Non-empty `agents` items have `{"agentCard": <complete card>, "layer": "OMC"}`. 
     ```json
     {
       "callback_url": "https://operator.example.com/registry-events",
-      "event_types": ["AGENT_REGISTERED", "AGENT_UPDATED", "AGENT_DEREGISTERED", "AGENT_HEALTH_CHANGED"],
+      "event_types": ["AGENT_REGISTERED", "AGENT_UPDATED", "AGENT_DEREGISTERED", "AGENT_HEALTH_CHANGED", "AGENT_REVIEW_REJECTED", "AGENT_REVIEW_DEPRECATED", "SYNC_REQUIRED"],
       "filters": {"organizations": ["acme"]},
       "secret": "whsec-demo"
     }
@@ -1369,7 +1552,7 @@ Non-empty `agents` items have `{"agentCard": <complete card>, "layer": "OMC"}`. 
     {
       "subscription_id": "sub_6133a2d93b32459990bf",
       "callback_url": "https://operator.example.com/registry-events",
-      "event_types": ["AGENT_REGISTERED", "AGENT_UPDATED"],
+      "event_types": ["AGENT_REGISTERED", "AGENT_UPDATED", "AGENT_DEREGISTERED", "AGENT_HEALTH_CHANGED", "AGENT_REVIEW_REJECTED", "AGENT_REVIEW_DEPRECATED", "SYNC_REQUIRED"],
       "filters": {"organizations": ["acme"], "tags": null},
       "created_at": "2026-09-17T11:07:14.009321+00:00"
     }
@@ -1495,7 +1678,7 @@ Non-empty `agents` items have `{"agentCard": <complete card>, "layer": "OMC"}`. 
 
 - Constraints
 
-  - Events are retained for `broadcast.outbox.retention.days` (7 days by default); expired events cannot be retrieved.
+  - Events are retained for `broadcast.outbox.retention.days` (7 days by default). Cleanup runs every 3600 flusher iterations, so expired rows may remain until the next cleanup; do not rely on an exact TTL boundary, and expired events are not guaranteed to be retrievable.
   - Maximum 1000 events per page.
 
 - Method
@@ -1525,7 +1708,7 @@ Non-empty `agents` items have `{"agentCard": <complete card>, "layer": "OMC"}`. 
     | event_type       | string | Event type; see the event_types description in [Table 22](#table-22-subscription-body-parameters). |
     | timestamp        | string | Event creation time (server clock).                                     |
     | registry_version | int    | Globally monotonic version number of the Registry Center.               |
-    | data             | object | Event payload: card events contain name/organization/agent_card/tags; health events contain health_status/previous_health_status. |
+    | data             | object | Event payload: registration/update events carry `name`/`organization` plus available `agent_card`, `tags`, `layer` and `discovery_public`; deregistration may omit `agent_card`; health events contain `health_status`/`previous_health_status`; review events contain `reason`, `operator`, `from_status` and `to_status`; `SYNC_REQUIRED` contains `since_version` and may include `requires_snapshot`/`reason`. |
     | has_more         | boolean | Whether more pages exist.                                               |
     | next_since       | int    | Starting point for the next page (registry_version of the last event on this page). |
 

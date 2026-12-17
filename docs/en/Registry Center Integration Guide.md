@@ -1,5 +1,7 @@
 # Registry Center Third-Party Integration Guide
 
+> Applies to Registry Center v1.2.0 (26-winter).
+
 Registry Center exposes the integration API on a dedicated HTTPS listener. OAuth 2.0 Client Credentials is the recommended integration: obtain an access token and send it using the RFC 6750 form:
 
 ```http
@@ -65,7 +67,7 @@ If an explicit revocation visibility delay is acceptable, enable a `1..60` secon
 
 ## Optional token acquisition endpoint
 
-`POST /integration/v1/oauth2/token` exists only on the integration HTTPS listener and returns 404 unless enabled. Main-port APIs are unchanged. Configure the listener/TLS and the introspection settings above, including scope-role mappings, then add:
+`POST /integration/v1/oauth2/token` exists only on the integration HTTPS listener and returns 404 unless enabled. Main-port APIs are unchanged. Configure the listener/TLS and the selected resource-authentication mode (JWT, introspection, static bearer, or mTLS), with its scope-role mappings; introspection settings are needed only when `integration.auth.mode=oauth2_introspection`. Then add:
 
 `etc/conf/server.conf`:
 
