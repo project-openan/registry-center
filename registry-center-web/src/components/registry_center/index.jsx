@@ -695,9 +695,20 @@ const AgentRegistry = ({ isDark, api }) => {
                         />
                         <Search className="absolute left-3.5 top-3 text-zinc-400" size={14} />
                     </div>
+                ) : view === 'heartbeat' ? (
+                    <div className="relative w-72">
+                        <input
+                            type="text"
+                            placeholder={t('heartbeat.search_placeholder')}
+                            className="w-full pl-10 pr-4 py-2.5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl text-sm font-bold focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 outline-none transition-all dark:text-white"
+                            onChange={(e) => setSearchTerm(e.target.value)}
+                            value={searchTerm}
+                        />
+                        <Search className="absolute left-3.5 top-3 text-zinc-400" size={14} />
+                    </div>
                 ) : <div />}
                 <div className="flex shrink-0 flex-wrap items-center gap-3">
-                    {view === 'registry' && <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800 p-1 rounded-xl border border-zinc-200 dark:border-zinc-700">
+                    {view !== 'operations' && <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800 p-1 rounded-xl border border-zinc-200 dark:border-zinc-700">
                         <button
                             onClick={() => setListMode('cards')}
                             title={t('registry.view_cards')}
