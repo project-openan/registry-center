@@ -28,7 +28,7 @@ import { LayoutDashboard } from 'lucide-react';
 export default {
     id: 'registry-center',
     name: 'Registry Center',
-    version: '0.2.0',
+    version: '0.3.0',
     backend: {
         gateway: '/api/registry-center',
     },

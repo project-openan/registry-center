@@ -1,7 +1,7 @@
 {
   "name": "registry-center-web",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "description": "Registry Center frontend — runs standalone or integrates into the OpenAN Portal as a plugin (UMD bundle).",
   "scripts": {
