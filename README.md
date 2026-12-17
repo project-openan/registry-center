@@ -43,7 +43,7 @@ SPDX-License-Identifier: Apache-2.0
 
 The Registry Center provides unified lifecycle management for **AgentCards** — structured descriptions of AI agents from different vendors. Built for the A2A-T protocol ecosystem, it enables controlled onboarding, discovery, and governance of multi-source agents.
 
-**Use cases:** Telecom operators managing RAN optimization agents, enterprise platforms orchestrating vendor-provided AI services, internal systems with agent approval workflows.
+**Use cases:** Telecom operators managing RAN optimization agents, enterprise platforms orchestrating vendor-provided AI services, internal systems with agent review workflows.
 
 <img src="docs/en/images/integrated_interactive_relationship.png" width="700" alt="Registry Center Integration Architecture">
 
@@ -58,12 +58,12 @@ The Registry Center provides unified lifecycle management for **AgentCards** —
 | **Tag Management** | Independent tag entities with full CRUD, assignable to agents |
 | **TLS Security** | TLS 1.2/1.3 with strong cipher suites, mutual TLS client certificate verification |
 | **Signature Verification** | JWS-based AgentCard integrity checks (RS256, ES256), static JWK or dynamic `jku` lookup. `jku` lookup is gated by an operator-configured host allowlist (`jwk_allowlist` in `etc/conf/server.conf`, or `REGISTRY_JWK_ALLOWLIST`); with no allowlist configured the `jku` path is disabled (fail closed) and only backend keys are used |
-| **Owner Isolation** | Ownership from verified TLS client certificates or an explicitly trusted proxy; ownerless legacy cards require administrative ownership assignment |
+| **Owner Isolation** | Ownership from verified TLS client certificates, an explicitly trusted proxy, or a verified token identity (`owner.identity.mode=token`); ownerless legacy cards require administrative ownership assignment |
 | **Content Safety** | Prompt injection and high-risk skill blacklist filtering on registration (enabled by default and not configurable) |
 | **Rate Limiting** | Per-endpoint rate limits (configurable: 50–100 req/s, JWK endpoint: 10 req/s) with moving-window algorithm |
 | **Heartbeat Detection** | Agents periodically report liveness; configurable failure threshold and grace period to identify offline agents promptly |
 | **Change Broadcast** | Best-effort webhooks to operator-allowlisted destinations, with HMAC signing and version-based reconciliation; version allocation is commit-ordered in the SQL persistence modes (deployment stays single-instance), delivery state is tracked per subscriber, failed deliveries are retried durably within a bounded attempt budget, and exactly-once delivery is not guaranteed |
-| **Audit Logging** | Rotating JSON audit log (time, client IP, user, operation, object, result) |
+| **Audit Logging** | Rotating JSON audit log (time, client IP, user, level, operation, object, result, details) |
 | **CLI Administration** | Interactive CLI for Agent listing/detail, publish/reject/deprecate/unpublish with a required remark, and tag management |
 | **Custom Extensions** | Pluggable handlers (auth, audit, decrypt, storage) and LLM providers |
 
@@ -159,7 +159,7 @@ flowchart TB
     subgraph server["Registry Center Server"]
         direction TB
         mw["Security Middleware<br/>Rate Limit · Signature Verify<br/>Owner Isolation · Content Safety"]
-        core["RegistryCore<br/>CRUD · Semantic Search · Approval"]
+        core["RegistryCore<br/>CRUD · Semantic Search · Review"]
     end
 
     subgraph storage["Storage Backends"]

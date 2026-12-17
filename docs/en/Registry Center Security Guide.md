@@ -56,7 +56,7 @@ The Registry Center security capabilities are as follows:
 - **Secure Communication**: Inter-system interactions use the HTTPS protocol by default, with secure TLS protocol versions and cipher suites.
 - **Access Control**: Provides an authentication callback function for custom implementation. AgentCard operation isolation is enforced based on the agent owner, allowing only the agent owner to modify or delete their own AgentCard.
 - **Storage Security**: Provides encryption/decryption callback functions for custom implementation to protect sensitive data; sensitive parameters in backend CLI commands use interactive input to prevent sensitive parameters from being logged by the system.
-- **Audit Logging**: Default logging to a dedicated log file, recording six key elements of critical operations; also provides an audit log callback function for custom implementation.
+- **Audit Logging**: Default logging to a dedicated log file, recording eight elements of critical operations (time, client IP, user name, level, operation name, operation target, result, details); also provides an audit log callback function for custom implementation.
 - **AgentCard Content Security**: Identifies and blocks AgentCard registrations with malicious intent during the registration phase; validates AgentCard integrity by default and provides registry center signing; provides manual AgentCard review capability.
 - **Certificate Generation Tool**: Provides a standalone tool for generating self-signed certificates for debugging scenarios.
 - **Signature Verification Public Key Download**: Provides an interface to download the registry center's signature verification public key.
@@ -223,7 +223,7 @@ Audit logs are recorded for critical operations and system state changes. The au
 
 Main-port READ operations audited when `audit.read_operations=true` is set in `etc/conf/server.properties`: card list/query, get one card, semantic search, review-status, and layer-aware queries. The default is `false`. Health list/history/stream, management list, `/changes`, subscription listing and `/operation-logs` are not audited even when the switch is on; initialization configuration and service stop are also not audited. The integration port always audits its reads, regardless of this key.<br>
 
-Six key elements of critical operations are recorded: time, client IP, user name, operation name, operation target, and operation result.<br>
+Eight elements of critical operations are recorded: time, client IP, user name, level, operation name, operation target, result, and details.<br>
 
 There are two recording methods:
 1. Default logging to a dedicated log file<br>
