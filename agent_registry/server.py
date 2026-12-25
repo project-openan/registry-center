@@ -74,7 +74,7 @@ from agent_registry.signature.public_address import registry_jku_url
 from agent_registry.broadcast import get_broadcast_service, initialize_broadcast_service
 from agent_registry.broadcast.events import EventType, utc_now_iso, public_event
 from agent_registry.broadcast.callback_policy import validate_callback_destination
-from agent_registry.broadcast.subscriptions import Subscription
+from agent_registry.broadcast.subscriptions import Subscription, subscription_filter_error
 from agent_registry.health import get_health_service, initialize_health_service
 from agent_registry.health.state import HealthStatus
 from agent_registry.model.validated_agentcard import (
@@ -849,7 +849,7 @@ async def _parse_json_object(request: Request, context: str = 'request body') ->
     """
     try:
         body = await request.json()
-    except ValueError as e:  # json.JSONDecodeError / UnicodeDecodeError
+    except (ValueError, RecursionError) as e:  # JSONDecodeError / UnicodeDecodeError / too deeply nested
         raise CustomHTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                                   f"The {context} must be a JSON object") from e
     if not isinstance(body, dict):
@@ -1298,11 +1298,15 @@ async def _apply_review_transition(
     authenticate_handle = HandlerRegistry.get_handler(InterfaceType.AUTHENTICATE)
     await authenticate_handle.handle(client_ip, request)
 
-    # A body that is not JSON counts as "no remark" rather than as a 500.
+    # A body that is not JSON counts as "no remark" rather than as a 500;
+    # JSON that is not an object (a list, a string) is a client error.
     try:
         body = await request.json()
     except Exception:
         body = {}
+    if body is not None and not isinstance(body, dict):
+        raise CustomHTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                                  "The request body must be a JSON object")
     identity = _caller_identity(request)
     operator = identity.owner if identity.verified and identity.owner else client_ip
 
@@ -1940,6 +1944,10 @@ async def create_subscription(
         if not isinstance(filters, dict):
             raise CustomHTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                                       "filters must be an object")
+        filter_error = subscription_filter_error(
+            filters.get("organizations"), filters.get("tags"), body.get("secret"))
+        if filter_error:
+            raise CustomHTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, filter_error)
 
         subscription = Subscription(
             subscription_id="",
@@ -2000,7 +2008,7 @@ async def delete_subscription(
 @app.get("/rest/v1/registry-center/changes", summary="Reconcile registry changes since a version")
 async def list_changes(
         request: Request,
-        since: int = Query(0, ge=0, description="Last known registry_version"),
+        since: int = Query(0, ge=0, le=2**63 - 1, description="Last known registry_version"),
         limit: int = Query(100, ge=1, le=1000, description="Max events per page"),
         _: Any = Depends(RateLimiter('query')),
 ):

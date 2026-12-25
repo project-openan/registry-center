@@ -745,6 +745,45 @@ def test_publish_with_malformed_body_requires_remark(client, registry):
     assert registry.get_status('alpha', 'org-a') == 'registered'
 
 
+@pytest.mark.parametrize('body', [['remark'], 'remark', 5])
+def test_publish_with_non_object_json_body_is_422(client, registry, body):
+    """A JSON review body that is not an object is a client error, not a 500
+
+    输入: POST /agent-cards/org-a/alpha/publish with a JSON list / string / number
+    预期输出: 422；卡片状态仍为 registered
+    防回归: (body or {}).get('remark') 对 list/str 抛 AttributeError → 500
+    """
+    registry.register_with_status(make_card(), initial_status='registered')
+
+    response = client.post(f'{BASE}/org-a/alpha/publish', json=body)
+
+    assert response.status_code == 422
+    assert registry.get_status('alpha', 'org-a') == 'registered'
+
+
+def test_deeply_nested_json_body_is_422(client):
+    """Nesting beyond the JSON parser's recursion limit is client input, not a 500
+
+    输入: POST /agent-cards with 100000 nested arrays
+    预期输出: 422 "The request body must be a JSON object"
+    防回归: json.loads 抛 RecursionError（不是 ValueError）→ 500
+    """
+    response = client.post(BASE, content=b'[' * 100000 + b']' * 100000,
+                           headers={'content-type': 'application/json'})
+
+    assert response.status_code == 422
+
+
+def test_changes_since_beyond_int64_is_422(client):
+    """A cursor that no BIGINT column can hold is rejected before the query
+
+    输入: GET /changes?since=2**63
+    预期输出: 422（SQLite 绑定 2**63 抛 OverflowError → 500）
+    """
+    assert client.get(CHANGES, params={'since': 2 ** 63}).status_code == 422
+    assert client.get(CHANGES, params={'since': 2 ** 63 - 1}).status_code == 200
+
+
 def test_publish_reports_500_when_status_write_refused(client, registry, monkeypatch):
     """TC-API-019 | A refused status transition is a server error, not a success
 
@@ -1236,6 +1275,18 @@ def test_list_and_delete_subscription_disabled_are_503(client, broadcast):
      'event_types must be a list of valid event type names'),
     ({'callback_url': 'https://hooks.example.com/cb', 'filters': ['org']},
      'filters must be an object'),
+    ({'callback_url': 'https://hooks.example.com/cb', 'filters': {'tags': 5}},
+     'tags must be a list of strings'),
+    ({'callback_url': 'https://hooks.example.com/cb', 'filters': {'tags': ['a', 1]}},
+     'tags must be a list of strings'),
+    ({'callback_url': 'https://hooks.example.com/cb', 'filters': {'organizations': 'acme'}},
+     'organizations must be a list of strings'),
+    ({'callback_url': 'https://hooks.example.com/cb', 'secret': 5},
+     'secret must be a string of 1 to 256 characters'),
+    ({'callback_url': 'https://hooks.example.com/cb', 'secret': ''},
+     'secret must be a string of 1 to 256 characters'),
+    ({'callback_url': 'https://hooks.example.com/cb', 'secret': 'x' * 257},
+     'secret must be a string of 1 to 256 characters'),
 ])
 def test_create_subscription_validates_body(client, broadcast, body, expected,
                                             monkeypatch):
