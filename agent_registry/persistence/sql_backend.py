@@ -25,6 +25,23 @@ from agent_registry.model.agent_layer import UNKNOWN_LAYER, LAYER_UNSET, default
 from .base import StorageBackend, AgentRecord
 
 
+LIKE_ESCAPE = "!"
+
+
+def like_contains(text: str) -> str:
+    """LIKE pattern matching ``text`` literally anywhere in the value.
+
+    ``%`` and ``_`` in user input are wildcards in SQL LIKE; they are escaped
+    with ``!`` (paired with ``ESCAPE '!'`` in every name query) so the SQL
+    backends match literally, like the file backend. ``!`` works the same way
+    in SQLite, PostgreSQL, GaussDB and MySQL, where a backslash does not.
+    """
+    escaped = (text.replace(LIKE_ESCAPE, LIKE_ESCAPE * 2)
+               .replace("%", LIKE_ESCAPE + "%")
+               .replace("_", LIKE_ESCAPE + "_"))
+    return f"%{escaped}%"
+
+
 class SqlStorageBackend(StorageBackend):
     """Shared SQL CRUD logic. Subclasses set `queries` and implement connections."""
 
@@ -413,7 +430,7 @@ class SqlStorageBackend(StorageBackend):
         return None
 
     def find_by_name(self, name: str) -> List[AgentCard]:
-        rows = self._execute_read_all(self.queries.FIND_BY_NAME.value, (f"%{name}%",))
+        rows = self._execute_read_all(self.queries.FIND_BY_NAME.value, (like_contains(name),))
         result = [self._row_to_agent(r) for r in rows]
         logger.debug(f"Found {len(result)} agents by name '{name}'")
         return result
@@ -442,8 +459,8 @@ class SqlStorageBackend(StorageBackend):
         params = []
         ph = self.param_ph
         if name is not None:
-            conditions.append(f"LOWER(name) LIKE LOWER({ph})")
-            params.append(f"%{name}%")
+            conditions.append(f"LOWER(name) LIKE LOWER({ph}) ESCAPE '!'")
+            params.append(like_contains(name))
         if organization is not None:
             conditions.append(f"organization = {ph}")
             params.append(organization)
