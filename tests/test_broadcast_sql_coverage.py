@@ -301,6 +301,34 @@ def test_disp_submit_ledger_failure_returns_silently():
     assert dispatcher._buffers == {}
 
 
+def test_disp_malformed_stored_subscription_does_not_block_others():
+    """A stored subscription with non-list filters is skipped, not fatal
+
+    输入: 一个 tags=5 的旧记录 + 一个正常订阅；submit 与 recover 同一事件
+    预期输出: 正常订阅照常记入台账，坏记录记为 skipped
+    防回归: event_matches 的 TypeError 曾中断整个 fan-out，所有订阅者都收不到事件
+    """
+    dispatcher, outbox, subs, _ = _make_dispatcher()
+    bad = subs.create(Subscription(subscription_id="", callback_url="https://a.example.com", tags=5))
+    bad_org = subs.create(Subscription(subscription_id="", callback_url="https://a.example.com",
+                                       organizations="o1x"))
+    good = subs.create(Subscription(subscription_id="", callback_url="https://b.example.com"))
+    event = _event(1)
+
+    async def scenario():
+        dispatcher._loop = asyncio.get_running_loop()
+        dispatcher.submit(event)
+
+    asyncio.run(scenario())
+    outbox.pending = [event]
+    dispatcher.recover()
+
+    expected = (event.event_id, [good.subscription_id],
+                [bad.subscription_id, bad_org.subscription_id])
+    assert [(e, m, sorted(k)) for e, m, k in outbox.deliveries] == \
+        [(e, m, sorted(k)) for e, m, k in [expected, expected]]
+
+
 def test_disp_submit_at_buffer_capacity_drops_new_key():
     """TC-DISP-009 | 缓冲满时丢弃新事件（台账保持 pending 由轮询兜底）
 
