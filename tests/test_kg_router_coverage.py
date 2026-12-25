@@ -59,11 +59,37 @@ class _Session:
         self._driver.queries.append((query, params))
         return _Result(self._driver.results.pop(0) if self._driver.results else [])
 
+    def begin_transaction(self):
+        return _Transaction(self)
+
+
+class _Transaction:
+    """neo4j.Transaction 替身：run 委托给会话；记录 commit / rollback。"""
+
+    def __init__(self, session):
+        self._session = session
+        self.committed = False
+        session._driver.transactions.append(self)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, *exc):
+        self.rolled_back = exc_type is not None and not self.committed
+        return False
+
+    def run(self, query, **params):
+        return self._session.run(query, **params)
+
+    def commit(self):
+        self.committed = True
+
 
 class _FakeDriver:
     def __init__(self, results=None):
         self.results = list(results or [])
         self.queries = []
+        self.transactions = []
         self.closed = False
 
     def session(self):
@@ -98,8 +124,10 @@ def kg_driver(monkeypatch):
     return install
 
 
-def _run(coro):
-    return asyncio.run(coro)
+def _run(result):
+    """Route handlers are plain functions (FastAPI runs them in its thread pool);
+    kg_guard is still a coroutine."""
+    return asyncio.run(result) if asyncio.iscoroutine(result) else result
 
 
 # ---------------------------------------------------------------------------
@@ -728,6 +756,23 @@ def test_kgb_bulk_relationships_success(kg_driver):
     assert resp["count"] == 1
     assert resp["data"][0]["id"] == "4:rel:1"
     assert len(driver.queries) == 5  # 3 次节点存在性检查（a/b/c） + 2 次 CREATE
+    assert [(t.committed, t.rolled_back) for t in driver.transactions] == [(True, False)]
+
+
+def test_kgb_bulk_relationships_runs_in_one_transaction_and_rolls_back(kg_driver):
+    """/bulk/relationships 文档承诺单事务：任一节点缺失时整批回滚、不提交
+
+    输入: 2 条关系，节点 c 不存在
+    预期输出: 400 "Node not found: c"；唯一事务未 commit 且回滚
+    防回归: 逐条 session.run 自动提交，失败时前面的关系已写入
+    """
+    driver = kg_driver([[_Record(count=1)], [_Record(count=1)], []])
+    with pytest.raises(HTTPException) as exc:
+        _run(kg.bulk_create_relationships({"relationships": [
+            {"type": "WORKS_WITH", "startNodeId": "a", "endNodeId": "b"},
+            {"type": "WORKS_WITH", "startNodeId": "a", "endNodeId": "c"}]}))
+    assert "Node not found:" in exc.value.detail
+    assert [(t.committed, t.rolled_back) for t in driver.transactions] == [(False, True)]
 
 
 # ---------------------------------------------------------------------------

@@ -154,7 +154,7 @@ def close_neo4j_driver():
 # Sync endpoint
 
 @knowledge_graph_router.get("/sync", summary="Trigger agent to graph synchronization")
-async def sync_agents_to_graph():
+def sync_agents_to_graph():
     """Trigger the agent-to-graph watcher's process method to sync agents to the knowledge graph."""
     try:
         plan = process()
@@ -170,7 +170,7 @@ async def sync_agents_to_graph():
 # Node endpoints
 
 @knowledge_graph_router.get("/nodes", summary="List all nodes")
-async def list_nodes(
+def list_nodes(
     page: int = Query(1, ge=1, description="Page number (1-indexed)"),
     limit: int = Query(100, ge=1, le=10000, description="Items per page"),
     label: Optional[str] = Query(None, description="Filter by label")
@@ -227,7 +227,7 @@ async def list_nodes(
 
 
 @knowledge_graph_router.post("/nodes", summary="Create node", status_code=status.HTTP_201_CREATED)
-async def create_node(node_data: Dict[str, Any]):
+def create_node(node_data: Dict[str, Any]):
     """Create a new node with specified labels and properties."""
     if 'labels' not in node_data or not node_data['labels']:
         raise HTTPException(status_code=400, detail="At least one label is required")
@@ -262,7 +262,7 @@ async def create_node(node_data: Dict[str, Any]):
 
 
 @knowledge_graph_router.get("/nodes/{id}", summary="Get node by ID")
-async def get_node_by_id(id: str = Path(..., description="Node element ID")):
+def get_node_by_id(id: str = Path(..., description="Node element ID")):
     """Retrieve a specific node by its element ID."""
     driver = get_neo4j_driver()
     
@@ -288,7 +288,7 @@ async def get_node_by_id(id: str = Path(..., description="Node element ID")):
 
 
 @knowledge_graph_router.put("/nodes/{id}", summary="Update node")
-async def update_node(id: str = Path(..., description="Node element ID"), 
+def update_node(id: str = Path(..., description="Node element ID"), 
                      update_data: Dict[str, Any] = None):
     """Update properties of an existing node."""
     if not update_data or 'properties' not in update_data:
@@ -327,7 +327,7 @@ async def update_node(id: str = Path(..., description="Node element ID"),
 
 
 @knowledge_graph_router.delete("/nodes/{id}", summary="Delete node", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_node(
+def delete_node(
     id: str = Path(..., description="Node element ID"),
     force: bool = Query(False, description="Force delete even if node has relationships")
 ):
@@ -377,7 +377,7 @@ async def delete_node(
 # Relationship endpoints
 
 @knowledge_graph_router.get("/relationships", summary="List all relationships")
-async def list_relationships(
+def list_relationships(
     page: int = Query(1, ge=1, description="Page number"),
     limit: int = Query(100, ge=1, le=10000, description="Items per page"),
     type: Optional[str] = Query(None, description="Filter by relationship type")
@@ -440,7 +440,7 @@ async def list_relationships(
 
 
 @knowledge_graph_router.post("/relationships", summary="Create relationship", status_code=status.HTTP_201_CREATED)
-async def create_relationship(rel_data: Dict[str, Any]):
+def create_relationship(rel_data: Dict[str, Any]):
     """Create a new relationship between two existing nodes."""
     required_fields = ['type', 'startNodeId', 'endNodeId']
     for field in required_fields:
@@ -504,7 +504,7 @@ async def create_relationship(rel_data: Dict[str, Any]):
 
 
 @knowledge_graph_router.get("/relationships/{id}", summary="Get relationship by ID")
-async def get_relationship_by_id(id: str = Path(..., description="Relationship element ID")):
+def get_relationship_by_id(id: str = Path(..., description="Relationship element ID")):
     """Retrieve a specific relationship by its element ID."""
     driver = get_neo4j_driver()
     
@@ -534,7 +534,7 @@ async def get_relationship_by_id(id: str = Path(..., description="Relationship e
 
 
 @knowledge_graph_router.put("/relationships/{id}", summary="Update relationship")
-async def update_relationship(
+def update_relationship(
     id: str = Path(..., description="Relationship element ID"),
     update_data: Dict[str, Any] = None
 ):
@@ -579,7 +579,7 @@ async def update_relationship(
 
 
 @knowledge_graph_router.delete("/relationships/{id}", summary="Delete relationship", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_relationship(id: str = Path(..., description="Relationship element ID")):
+def delete_relationship(id: str = Path(..., description="Relationship element ID")):
     """Delete a relationship by its element ID."""
     driver = get_neo4j_driver()
     
@@ -601,7 +601,7 @@ async def delete_relationship(id: str = Path(..., description="Relationship elem
 # Graph endpoint
 
 @knowledge_graph_router.get("/graph", summary="Get entire graph")
-async def get_graph(limit: int = Query(1000, ge=1, le=10000, description="Maximum nodes/relationships to return")):
+def get_graph(limit: int = Query(1000, ge=1, le=10000, description="Maximum nodes/relationships to return")):
     """Retrieve all nodes and relationships from the graph."""
     driver = get_neo4j_driver()
     
@@ -654,7 +654,7 @@ async def get_graph(limit: int = Query(1000, ge=1, le=10000, description="Maximu
 # Bulk endpoints
 
 @knowledge_graph_router.post("/bulk/nodes", summary="Bulk create nodes", status_code=status.HTTP_201_CREATED)
-async def bulk_create_nodes(nodes_data: Dict[str, List[Dict[str, Any]]]):
+def bulk_create_nodes(nodes_data: Dict[str, List[Dict[str, Any]]]):
     """Create multiple nodes in a single transaction."""
     if 'nodes' not in nodes_data or not nodes_data['nodes']:
         raise HTTPException(status_code=400, detail="Nodes array is required and cannot be empty")
@@ -706,7 +706,7 @@ async def bulk_create_nodes(nodes_data: Dict[str, List[Dict[str, Any]]]):
 
 
 @knowledge_graph_router.post("/bulk/relationships", summary="Bulk create relationships", status_code=status.HTTP_201_CREATED)
-async def bulk_create_relationships(rels_data: Dict[str, List[Dict[str, Any]]]):
+def bulk_create_relationships(rels_data: Dict[str, List[Dict[str, Any]]]):
     """Create multiple relationships in a single transaction."""
     if 'relationships' not in rels_data or not rels_data['relationships']:
         raise HTTPException(status_code=400, detail="Relationships array is required and cannot be empty")
@@ -716,7 +716,9 @@ async def bulk_create_relationships(rels_data: Dict[str, List[Dict[str, Any]]]):
     
     driver = get_neo4j_driver()
     
-    with driver.session() as session:
+    # One explicit transaction: a missing node or a failed create rolls back
+    # every relationship of the request, as documented.
+    with driver.session() as session, session.begin_transaction() as tx:
         # Prepare relationships for UNWIND
         rels_to_create = []
         for rel in rels_data['relationships']:
@@ -738,7 +740,7 @@ async def bulk_create_relationships(rels_data: Dict[str, List[Dict[str, Any]]]):
             node_ids.add(rel['endNodeId'])
         
         for node_id in node_ids:
-            check_result = session.run("""
+            check_result = tx.run("""
                 MATCH (n)
                 WHERE elementId(n) = $id
                 RETURN n
@@ -757,7 +759,7 @@ async def bulk_create_relationships(rels_data: Dict[str, List[Dict[str, Any]]]):
                        elementId(start) as startNodeId, elementId(end) as endNodeId,
                        properties(r) as properties
             """
-            result = session.run(query, startId=rel_data['startNodeId'],
+            result = tx.run(query, startId=rel_data['startNodeId'],
                                endId=rel_data['endNodeId'], properties=rel_data['properties'])
             record = result.single()
             if record:
@@ -769,6 +771,7 @@ async def bulk_create_relationships(rels_data: Dict[str, List[Dict[str, Any]]]):
                     "properties": dict(record['properties'])
                 })
         
+        tx.commit()
         return {
             "success": True,
             "data": created_rels,
@@ -779,7 +782,7 @@ async def bulk_create_relationships(rels_data: Dict[str, List[Dict[str, Any]]]):
 # Import/Export endpoints
 
 @knowledge_graph_router.post("/import", summary="Import graph data", status_code=status.HTTP_201_CREATED)
-async def import_graph(import_data: Dict[str, Any]):
+def import_graph(import_data: Dict[str, Any]):
     """Import graph data from JSON format."""
     if 'nodes' not in import_data:
         raise HTTPException(status_code=400, detail="Nodes array is required")
@@ -860,7 +863,7 @@ async def import_graph(import_data: Dict[str, Any]):
 
 
 @knowledge_graph_router.get("/export", summary="Export graph data")
-async def export_graph(
+def export_graph(
     filter: Optional[str] = Query(None, description="Filter by label or property"),
     format: str = Query("json", description="Export format", pattern="^json$")
 ):
