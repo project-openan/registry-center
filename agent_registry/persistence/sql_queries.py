@@ -64,7 +64,7 @@ class PostgreSQLQueries(str, Enum):
     """
 
     FIND_BY_NAME = """
-        SELECT agent_card_json FROM agent_card WHERE name ILIKE %s
+        SELECT agent_card_json FROM agent_card WHERE name ILIKE %s ESCAPE '!'
     """
 
     FIND_BY_ORG = """
@@ -356,7 +356,7 @@ class SQLiteQueries(str, Enum):
     """
 
     FIND_BY_NAME = """
-        SELECT agent_card_json FROM agent_card WHERE name LIKE ?
+        SELECT agent_card_json FROM agent_card WHERE name LIKE ? ESCAPE '!'
     """
 
     FIND_BY_ORG = """
@@ -633,7 +633,7 @@ class GaussDBQueries(str, Enum):
     """
 
     FIND_BY_NAME = """
-        SELECT agent_card_json FROM agent_card WHERE name ILIKE %s
+        SELECT agent_card_json FROM agent_card WHERE name ILIKE %s ESCAPE '!'
     """
 
     FIND_BY_ORG = """
@@ -869,7 +869,7 @@ class MySQLQueries(str, Enum):
     """
 
     FIND_BY_NAME = """
-        SELECT agent_card_json FROM agent_card WHERE LOWER(name) LIKE LOWER(%s)
+        SELECT agent_card_json FROM agent_card WHERE LOWER(name) LIKE LOWER(%s) ESCAPE '!'
     """
 
     FIND_BY_ORG = """
