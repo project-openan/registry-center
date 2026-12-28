@@ -28,6 +28,7 @@ Provides endpoints for:
 """
 
 import re
+import threading
 from typing import Optional, List, Dict, Any
 from datetime import datetime, timezone
 
@@ -126,12 +127,19 @@ knowledge_graph_router = APIRouter(
 
 # Global Neo4j driver instance
 _neo4j_driver: Optional[Driver] = None
+# The route handlers run in FastAPI's thread pool, so the first requests can
+# race to create the driver; the lock makes sure only one is ever created.
+_neo4j_driver_lock = threading.Lock()
 
 
 def get_neo4j_driver() -> Driver:
     """Get or create Neo4j driver instance."""
     global _neo4j_driver
-    if _neo4j_driver is None:
+    if _neo4j_driver is not None:
+        return _neo4j_driver
+    with _neo4j_driver_lock:
+        if _neo4j_driver is not None:
+            return _neo4j_driver
         uri = PERSISTENCE_CONF.get('neo4j.uri', 'bolt://localhost:7687')
         user = PERSISTENCE_CONF.get('neo4j.username', 'neo4j')
         password = PERSISTENCE_CONF.get('neo4j.password', '')
@@ -145,10 +153,11 @@ def get_neo4j_driver() -> Driver:
 def close_neo4j_driver():
     """Close Neo4j driver."""
     global _neo4j_driver
-    if _neo4j_driver:
-        _neo4j_driver.close()
-        logger.info("Neo4j driver closed")
-        _neo4j_driver = None
+    with _neo4j_driver_lock:
+        if _neo4j_driver:
+            _neo4j_driver.close()
+            logger.info("Neo4j driver closed")
+            _neo4j_driver = None
 
 
 # Sync endpoint

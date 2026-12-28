@@ -314,6 +314,42 @@ def test_kgd_driver_created_and_cached(monkeypatch):
     assert created["args"] == ("bolt://db:7687", ("u", "p"))
 
 
+def test_kgd_driver_created_once_under_concurrent_first_requests(monkeypatch):
+    """TC-KGD-104 | 处理函数在线程池中运行：并发首次请求只创建一个驱动
+
+    输入: 8 个线程同时调用 get_neo4j_driver；GraphDatabase.driver 构造较慢
+    预期输出: 驱动只构造一次，所有线程拿到同一对象
+    防回归: 无锁时每个线程各建一个驱动，多余的连接池泄漏
+    """
+    import threading
+    import time
+
+    calls = []
+
+    def slow_driver(uri, auth):
+        calls.append(uri)
+        time.sleep(0.05)
+        return _FakeDriver()
+
+    monkeypatch.setattr(kg, "GraphDatabase", SimpleNamespace(driver=slow_driver))
+    monkeypatch.setattr(kg, "PERSISTENCE_CONF",
+                        {"neo4j.uri": "bolt://db:7687", "neo4j.password": "p"})
+    barrier = threading.Barrier(8)
+    drivers = []
+
+    def worker():
+        barrier.wait()
+        drivers.append(kg.get_neo4j_driver())
+
+    threads = [threading.Thread(target=worker) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(calls) == 1
+    assert len({id(d) for d in drivers}) == 1
+
+
 def test_kgd_close_driver(monkeypatch):
     """TC-KGD-103 | close_neo4j_driver 关闭驱动并清空缓存；无驱动时为空操作
 
