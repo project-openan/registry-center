@@ -16,11 +16,7 @@ its aliases:
 1. the GitHub-reviewed rating of a GHSA record (LOW, MODERATE, HIGH, CRITICAL),
    the same rating GitHub's own dependency checks use;
 2. otherwise the CVSS v3 base score of a vector on any of those records;
-3. otherwise the finding is rated unknown. Unknowns block by default. A
-   time-limited review for the registry's Milvus client covers the four
-   reviewed advisories up to a high rating; it is applied after rating and stays
-   visible in warnings and the summary, and a critical rating, a listed fix or
-   any other finding still blocks.
+3. otherwise the finding is rated unknown. Unknowns block by default.
 
 --ignore takes an advisory ID or any of its aliases and can be repeated. Ignored
 findings and ignore entries that no longer match anything are reported, so the
@@ -49,7 +45,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
 from pathlib import Path
 
 OSV_VULNS_URL = 'https://api.osv.dev/v1/vulns/'
@@ -104,7 +99,6 @@ class Finding:
 class AuditResult:
     findings: list = field(default_factory=list)
     ignored: list = field(default_factory=list)
-    deferred: list = field(default_factory=list)
     unused_ignores: list = field(default_factory=list)
     skipped: list = field(default_factory=list)
 
@@ -283,42 +277,8 @@ def run_pip_audit(python, runner=subprocess.run):
     return findings, skipped, versions
 
 
-# Reviewed 2026-12-14 for the registry-managed Milvus schema only, and
-# re-reviewed 2026-12-15 after OSV rated PYSEC-2026-4404 HIGH (CVSS 8.4) and
-# PYSEC-2026-4405 MEDIUM (CVSS 6.8). AgentCard is VARCHAR, embeddings are
-# FLOAT_VECTOR, and dynamic JSON has fixed scalar metadata keys. This path
-# decodes protobuf bytes, not released memoryviews. The rating does not change
-# what this path hands to orjson, so the reviewed findings stay deferred while a
-# critical rating, a listed fix, another advisory or the expiry date still
-# blocks. See test_nested_card_stays_out_of_dynamic_milvus_metadata. Recheck on
-# expiry.
-MILVUS_REVIEW_END = date(2026, 12, 28)
-MILVUS_ADVISORIES = frozenset({
-    'PYSEC-2026-4403',  # JSON key substitution
-    'PYSEC-2026-4404',  # mixed string and number arrays
-    'PYSEC-2026-4405',  # released memoryview
-    'PYSEC-2026-4406',  # nested arrays
-})
-
-
-def utc_today():
-    return datetime.now(timezone.utc).date()
-
-
-def deferred_for_milvus(finding, versions, record):
-    """Keep the review narrower than an unconditional --ignore."""
-    return (
-        finding.package.lower() == 'orjson' and finding.version == '3.13.0'
-        and versions.get('pymilvus') == '2.6.18'
-        and finding.id in MILVUS_ADVISORIES
-        and record is not None and record.get('id') == finding.id
-        and finding.severity != 'critical' and not finding.fix_versions
-        and date(2026, 12, 14) <= utc_today() < MILVUS_REVIEW_END
-    )
-
-
 def audit(python, ignores, runner=subprocess.run, lookup=fetch_osv):
-    findings, skipped, versions = run_pip_audit(python, runner)
+    findings, skipped, _ = run_pip_audit(python, runner)
     result = AuditResult(skipped=skipped)
     used = set()
     cache = {}
@@ -335,10 +295,7 @@ def audit(python, ignores, runner=subprocess.run, lookup=fetch_osv):
             result.ignored.append(finding)
             continue
         rate(finding, cached)
-        if deferred_for_milvus(finding, versions, cached(finding.id)):
-            result.deferred.append(finding)
-        else:
-            result.findings.append(finding)
+        result.findings.append(finding)
     result.unused_ignores = sorted(set(ignores) - used)
     order = {level: n for n, level in enumerate(('unknown',) + LEVELS[::-1])}
     result.findings.sort(key=lambda f: (order[f.severity], f.package.lower(), f.id))
@@ -366,8 +323,6 @@ def report(result, out=sys.stdout, annotate=False, summary_path=None):
 
     for finding in result.findings:
         emit('error' if finding.fails else 'warning', describe(finding))
-    for finding in result.deferred:
-        emit('warning', f'{describe(finding)} - deferred until {MILVUS_REVIEW_END} UTC')
     for finding in result.ignored:
         print(f'ignored: {finding.package} {finding.version}: {finding.id}', file=out)
     for entry in result.unused_ignores:
@@ -381,14 +336,10 @@ def report(result, out=sys.stdout, annotate=False, summary_path=None):
                    f'{len(result.findings) - len(failing)} below {FAIL_AT}')
     else:
         verdict = f'no finding rated {FAIL_AT} or above ({len(result.findings)} below {FAIL_AT})'
-    if result.deferred:
-        verdict += f', {len(result.deferred)} deferred until {MILVUS_REVIEW_END} UTC'
     print(f'Dependency audit: {verdict}, {len(result.ignored)} ignored.', file=out)
 
     if summary_path:
         lines = ['## Dependency audit', '', verdict + f', {len(result.ignored)} ignored.', '']
-        if result.deferred:
-            lines += [f'- Deferred: {describe(f)}' for f in result.deferred] + ['']
         if result.findings:
             lines += ['| Severity | Package | Advisory | Fixed in | Rated by |',
                       '|---|---|---|---|---|']

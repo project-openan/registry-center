@@ -15,6 +15,7 @@ process is started and nothing goes over the network.
 import importlib.util
 import io
 import json
+import re
 import sys
 import urllib.error
 from datetime import date
@@ -344,92 +345,34 @@ def test_ignore_matches_an_id_or_an_alias_and_reports_stale_entries(audit, monke
 ORJSON_IDS = ('PYSEC-2026-4403', 'PYSEC-2026-4404', 'PYSEC-2026-4405', 'PYSEC-2026-4406')
 
 
-def milvus_report(advisory=ORJSON_IDS[0], *, package='orjson', version='3.13.0',
-                  client='2.6.18', fixes=()):
-    return [dep('pymilvus', client), dep(package, version, (advisory, [], fixes))]
+def test_orjson_advisories_block_at_a_high_rating(audit, monkeypatch):
+    """The dated Milvus review ended on 2026-12-28 UTC; nothing defers orjson now.
 
-
-@pytest.fixture
-def review_window(audit, monkeypatch):
+    The clock is pinned inside the former review window on purpose, so the verdict
+    cannot depend on the date. pymilvus 2.6.19 no longer installs orjson, so an
+    orjson 3.13.0 finding means the environment still has to be updated.
+    """
     monkeypatch.delenv('GITHUB_ACTIONS', raising=False)
     monkeypatch.delenv('GITHUB_STEP_SUMMARY', raising=False)
-    monkeypatch.setattr(audit, 'utc_today', lambda: date(2026, 12, 14))
-    return {key: {'id': key} for key in ORJSON_IDS}
-
-
-def test_reviewed_findings_remain_visible_in_annotations_and_summary(
-        audit, review_window, monkeypatch, tmp_path):
-    summary = tmp_path / 'summary.md'
-    monkeypatch.setenv('GITHUB_ACTIONS', 'true')
-    monkeypatch.setenv('GITHUB_STEP_SUMMARY', str(summary))
-    report = [dep('pymilvus', '2.6.18'), dep('orjson', '3.13.0', *[(key, [], []) for key in ORJSON_IDS])]
-    code, out = run_main(audit, [], report, review_window)
-    assert code == 0
-    assert out.count('::warning::') == 4
-    text = summary.read_text(encoding='utf-8')
-    for key in ORJSON_IDS:
-        assert key in out and key in text
-    assert '2026-12-28' in out and '2026-12-28' in text
-    assert '4 deferred' in text and '0 ignored' in text
-
-
-@pytest.mark.parametrize('change', [
-    {'package': 'other'}, {'version': '3.13.1'}, {'client': '2.6.19'},
-    {'advisory': 'PYSEC-2026-9999'}, {'fixes': ['3.13.1']},
-])
-def test_review_does_not_cover_a_different_finding_or_available_fix(audit, review_window, change):
-    report = milvus_report(**change)
-    key = report[-1]['vulns'][0]['id']
-    assert run_main(audit, [], report, {key: {'id': key}})[0] == 1
-
-
-def test_review_needs_the_client_and_an_existing_advisory(audit, review_window):
-    assert run_main(audit, [], milvus_report()[1:], review_window)[0] == 1
-    assert run_main(audit, [], milvus_report(), {})[0] == 1
-
-
-@pytest.mark.parametrize('level, expected', [('HIGH', 0), ('CRITICAL', 1)])
-def test_review_covers_a_reviewed_rating_but_still_blocks_critical(
-        audit, review_window, level, expected):
-    key = ORJSON_IDS[0]
-    review_window[key]['aliases'] = ['GHSA-rated']
-    review_window['GHSA-rated'] = ghsa(level)
-    code, out = run_main(audit, [], milvus_report(), review_window)
-    assert code == expected and level in out
-    assert ('deferred' in out) is (expected == 0)
-
-
-@pytest.mark.parametrize('day', [date(2026, 12, 13), date(2026, 12, 28)])
-def test_review_blocks_outside_the_utc_window(audit, review_window, monkeypatch, day):
-    monkeypatch.setattr(audit, 'utc_today', lambda: day)
-    assert run_main(audit, [], milvus_report(), review_window)[0] == 1
-
-
-def test_review_covers_the_ratings_published_for_4404_and_4405(audit, review_window):
-    """OSV rated two of the reviewed advisories on 2026-12-15: 4404 HIGH (8.4), 4405 MEDIUM (6.8).
-
-    The exposure reviewed on 2026-12-14 does not depend on the score, so both stay
-    deferred; a critical rating still blocks.
-    """
-    review_window[ORJSON_IDS[1]].update(cvss(ORJSON_HIGH_VECTOR))
-    review_window[ORJSON_IDS[2]].update(cvss(ORJSON_MEDIUM_VECTOR))
+    monkeypatch.setattr(audit, 'utc_today', lambda: date(2026, 12, 14), raising=False)
+    records = {key: {'id': key, 'aliases': ['GHSA-rated']} for key in ORJSON_IDS}
+    records['GHSA-rated'] = ghsa('HIGH')
     report = [dep('pymilvus', '2.6.18'),
-              dep('orjson', '3.13.0', (ORJSON_IDS[1], [], []), (ORJSON_IDS[2], [], []))]
-    code, out = run_main(audit, [], report, review_window)
-    assert code == 0
-    assert 'HIGH' in out and 'MEDIUM' in out and '2 deferred' in out
-
-    review_window[ORJSON_IDS[1]].update(cvss(CRITICAL_VECTOR))
-    code, out = run_main(audit, [], report, review_window)
-    assert code == 1 and 'CRITICAL' in out
-    critical_line = next(line for line in out.splitlines() if ORJSON_IDS[1] in line)
-    assert critical_line.startswith('error: CRITICAL') and 'deferred' not in critical_line
+              dep('orjson', '3.13.0', *[(key, ['GHSA-rated'], []) for key in ORJSON_IDS])]
+    out = io.StringIO()
+    code = audit.main(['--python', 'python'], runner=FakePipAudit(report), lookup=Lookup(records), out=out)
+    assert code == 1
+    assert out.getvalue().count('error: HIGH: orjson 3.13.0') == 4
+    assert 'deferred' not in out.getvalue()
 
 
-def test_other_unknowns_still_fail_alongside_reviewed_findings(audit, review_window):
-    report = milvus_report() + [dep('other', '1', ('PYSEC-new', [], []))]
-    code, out = run_main(audit, [], report, review_window)
-    assert code == 1 and '1 deferred' in out and 'error: UNKNOWN: other' in out
+def test_pymilvus_floor_excludes_releases_that_install_orjson():
+    """pymilvus 2.6.19 is the first release that does not depend on orjson."""
+    line = next(text for text in (REPO / 'requirements.txt').read_text(encoding='utf-8').splitlines()
+                if text.startswith('pymilvus'))
+    match = re.fullmatch(r'pymilvus~=((\d+)\.(\d+)\.(\d+))', line)
+    assert match, line
+    assert tuple(int(part) for part in match.groups()[1:]) >= (2, 6, 19)
 
 
 def test_each_advisory_is_looked_up_once(audit):
