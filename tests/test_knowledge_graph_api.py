@@ -63,6 +63,9 @@ def mock_neo4j_driver():
         mock_session = MagicMock()
         mock_driver.session.return_value.__enter__ = MagicMock(return_value=mock_session)
         mock_driver.session.return_value.__exit__ = MagicMock(return_value=False)
+        # Explicit transactions run on the same mocked session.
+        mock_session.begin_transaction.return_value.__enter__ = MagicMock(return_value=mock_session)
+        mock_session.begin_transaction.return_value.__exit__ = MagicMock(return_value=False)
         mock_get_driver.return_value = mock_driver
         yield mock_driver
 
@@ -1002,3 +1005,46 @@ class TestKnowledgeGraphEdgeBranches:
         with _TC(wrapped) as tls_client:
             response = tls_client.get("/rest/v1/registry-center/knowledge-graph/nodes?limit=1")
         assert response.status_code == 200
+
+
+class TestEventLoopNotBlocked:
+    """The Neo4j driver is synchronous; the route handlers must not run it on the event loop."""
+
+    def test_no_route_handler_is_a_coroutine(self):
+        import inspect
+        endpoints = [route.endpoint for route in kg_router_module.knowledge_graph_router.routes]
+        assert endpoints
+        assert [e.__name__ for e in endpoints if inspect.iscoroutinefunction(e)] == []
+
+    def test_slow_graph_query_does_not_delay_other_requests(self, monkeypatch):
+        import asyncio
+        import time
+
+        import httpx
+
+        class _SlowSession:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def run(self, query, **params):
+                time.sleep(1.0)
+                return MagicMock(__iter__=lambda self: iter([]), single=lambda: {"count": 0})
+
+        monkeypatch.setattr(kg_router_module, "get_neo4j_driver",
+                            lambda: MagicMock(session=lambda: _SlowSession()))
+
+        async def scenario():
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                start = time.monotonic()
+                slow = asyncio.create_task(client.get("/rest/v1/registry-center/knowledge-graph/nodes"))
+                await asyncio.sleep(0.1)
+                await client.get("/rest/v1/registry-center/keys")
+                other_done = time.monotonic() - start
+                await slow
+                return other_done
+
+        assert asyncio.run(scenario()) < 0.8
