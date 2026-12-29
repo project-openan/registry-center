@@ -55,8 +55,34 @@ class Subscription:
         )
 
 
+SECRET_MAX_LENGTH = 256
+
+
+def subscription_filter_error(organizations, tags, secret) -> Optional[str]:
+    """Return why the filters or secret are invalid, or None when they are valid.
+
+    ``organizations`` and ``tags`` must be lists of strings and ``secret`` a string of
+    1 to 256 characters (all optional), as the API reference documents. A wrong type
+    would otherwise be stored and break event matching for every subscriber.
+    """
+    for name, value in (("organizations", organizations), ("tags", tags)):
+        if value is not None and (not isinstance(value, list)
+                                  or any(not isinstance(item, str) for item in value)):
+            return f"{name} must be a list of strings"
+    if secret is not None and (not isinstance(secret, str)
+                               or not 1 <= len(secret) <= SECRET_MAX_LENGTH):
+        return f"secret must be a string of 1 to {SECRET_MAX_LENGTH} characters"
+    return None
+
+
 def event_matches(event: RegistryEvent, subscription: Subscription) -> bool:
-    """True when the event passes the subscription's type/organization/tag filters."""
+    """True when the event passes the subscription's type/organization/tag filters.
+
+    Raises TypeError for a stored record whose filters are not lists (a string would
+    otherwise match by substring).
+    """
+    if subscription_filter_error(subscription.organizations, subscription.tags, None):
+        raise TypeError("organizations and tags must be lists of strings")
     if subscription.event_types and event.event_type.value not in subscription.event_types:
         return False
     if subscription.organizations:

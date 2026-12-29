@@ -43,7 +43,7 @@ from google.protobuf.json_format import MessageToDict
 from loguru import logger
 
 from agent_registry.broadcast import get_broadcast_service
-from agent_registry.broadcast.subscriptions import Subscription
+from agent_registry.broadcast.subscriptions import Subscription, subscription_filter_error
 from agent_registry.core import RegistryCore
 from agent_registry.errors import AuthoritativeStoreUnavailable, RegistryUnavailableError
 from agent_registry.server import (
@@ -813,6 +813,11 @@ async def create_subscription(
                 any(t not in (e.value for e in EventType) for t in event_types):
             raise CustomHTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                                       "eventTypes must be a list of valid event type names")
+
+    filter_error = subscription_filter_error(
+        body.get("organizations"), body.get("tags"), body.get("secret"))
+    if filter_error:
+        raise CustomHTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, filter_error)
 
     broadcast_service = get_broadcast_service()
     subscription = Subscription(

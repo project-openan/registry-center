@@ -204,6 +204,23 @@ class TestBroadcastGate:
         assert "URL string" in resp.json()["errors"]["error"][0]["errorMessage"]
         assert self.service.subscription_store.items == {}
 
+    @pytest.mark.parametrize("extra, message", [
+        ({"tags": 5}, "tags must be a list of strings"),
+        ({"organizations": "acme"}, "organizations must be a list of strings"),
+        ({"secret": 5}, "secret must be a string of 1 to 256 characters"),
+    ])
+    def test_malformed_filters_or_secret_are_422(self, client, extra, message):
+        """Filters and secret are typed like the main port; a bad record would
+        otherwise be stored and break event matching for every subscriber."""
+        c, stub, reg = client
+        stub.principal = _vendor("vendor_a")
+        stub.principal.role = CallerRole.NMS_OSS
+        resp = c.post("/integration/v1/subscriptions",
+                      json={"callbackUrl": "https://a.b/c", **extra}, headers=_auth_headers())
+        assert resp.status_code == 422
+        assert resp.json()["errors"]["error"][0]["errorMessage"] == message
+        assert self.service.subscription_store.items == {}
+
 
 class TestVendorOwnershipIdentityAnchor:
     """A2: identity is the single ownership anchor; owner is metadata only."""

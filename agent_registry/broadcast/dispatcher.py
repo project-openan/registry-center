@@ -37,6 +37,16 @@ from agent_registry.broadcast.callback_policy import validate_callback_destinati
 from agent_registry.broadcast.subscriptions import Subscription, SubscriptionStore, event_matches
 
 
+def _matches(event: RegistryEvent, subscription: Subscription) -> bool:
+    """event_matches for one subscription; a malformed stored record matches nothing
+    instead of stopping the fan-out for every other subscriber."""
+    try:
+        return event_matches(event, subscription)
+    except Exception as e:
+        logger.error(f"Skipping subscription {subscription.subscription_id} with malformed filters: {e}")
+        return False
+
+
 class TokenBucket:
     def __init__(self, rate: float, capacity: float):
         self.rate = max(rate, 0.1)
@@ -182,7 +192,7 @@ class WebhookDispatcher:
         """Accept an already-persisted event; cache only bounded delivery hints."""
         matching, skipped = [], []
         for subscription in self._subs.list_all():
-            if event_matches(event, subscription):
+            if _matches(event, subscription):
                 matching.append(subscription)
             else:
                 skipped.append(subscription)
@@ -226,8 +236,9 @@ class WebhookDispatcher:
                 self._outbox.mark_status(event.event_id, DELIVERY_ABANDONED)
             return
         for event in pending:
-            matching = [s.subscription_id for s in subscriptions if event_matches(event, s)]
-            skipped = [s.subscription_id for s in subscriptions if not event_matches(event, s)]
+            matches = {s.subscription_id: _matches(event, s) for s in subscriptions}
+            matching = [sid for sid, hit in matches.items() if hit]
+            skipped = [sid for sid, hit in matches.items() if not hit]
             try:
                 self._outbox.ensure_deliveries(event, matching, skipped)
             except Exception as e:
