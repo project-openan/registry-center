@@ -1,6 +1,6 @@
 # 3GPP MnS 同步注册发现
 
-主服务的 A01–A10 接口提供 `MnsInfo` 管理服务和 `MgmtDataInfo` 管理数据能力的登记、修改、注销、单对象查询及条件发现。阶段一验收止于 OSS 获取目录记录及关联服务地址。
+主服务的 A01–A10 接口提供 `MnsInfo` 管理服务和 `MgmtDataInfo` 管理数据能力的登记、修改、注销、单对象查询及条件发现。阶段一验收止于 OSS 获取目录记录及关联服务地址。服务变更订阅、取消订阅和通知留待后续确认和排期。
 
 ## 本地启用
 
@@ -49,21 +49,33 @@ PM 联调可先用确定 ID 的 PUT 登记 `MnsInfo=request`、`MnsInfo=report` 
 | A09 | 注销数据能力返回 204，回读 404。引用它的服务记录仍可读取。 |
 | A10 | 服务侧按类型、能力查询并投影字段，数据侧按指标、上报方式、粒度联合查询。验证 FM、IDMS、204 无匹配、404 投影为空及 400 非法过滤。 |
 
+管理服务链路从 Producer 登记到 OSS 按类型或能力发现、投影和回读。数据链路从 PM 能力登记到 OSS 按指标、报告方式、粒度发现，再按 DN 读取请求和报告服务。
+
 两类记录在进程重启后均可读取。匿名访问、消费者写入、其他 owner 修改分别返回 401、403、404。AgentCard 查询返回 200。录入可空的数据能力、响应格式不匹配和未知 PATCH 字段的边界用例见 `tests/test_mns_registry.py`。
 
-## 产品验收边界
+## V1.4 开发契约
 
-- V1.4 引用的 Rel-20 YAML 已固定到提交 `55bd19e699748d8580a376a0b1861376f5587516`。其 `MnsInfo` 类型使用 `PROV_MNS`、`FAULT_SUPERVISION_MNS`、`STREAMING_DATA_REPORTING_MNS`、`FILE_DATA_REPORTING_MNS`。范围采用 `objectInstanceList`，首期仅开启 DN 分支。SRS 中的 CamelCase 和范围数组是评审示例。
-- 当前开发校验处理固定快照中的三个 schema 表达问题。范围选择要求明确分支字段。数据类别采用明确标准枚举并与测量名区分。历史数据时长按信息模型接受 NULL。报告方法依据首期 SRS 支持 FILE 和 STREAM。
-- 已用本地样例验证 PM 数据能力到两侧服务 DN 的定位，以及 FM、MDAS、IDMS 管理服务发现。正式产品 Release、准确 URI/POST/PATCH 规则、Jex 和错误媒体类型组合须由产品/标准负责人按 V1.4 第 7 章确认。当前固定快照作为研发和联调基线。
-- 阶段一实现按直接属性的 Jex 和层级响应验证。采用 `attributes` 容器的客户端需要用目标标准包和真实报文确认契约。
+开发和本地联调使用固定的 3GPP Forge Rel-20 快照。Provisioning OAS 为 20.0.0，MnS Registry 与 Management Data Collection 两份 NRM OAS 为 20.2.0。仓库保存版本及 SHA-256 清单，部署提供只读 ZIP。见 [契约清单](../agent_registry/mns/contract.json)。
 
-### 正式产品互通待确认
+- 资源属性位于 JSON 顶层，mnsAddress 为 URI 字符串。mnsType 枚举为 PROV_MNS、FILE_DATA_REPORTING_MNS、STREAMING_DATA_REPORTING_MNS 和 FAULT_SUPERVISION_MNS。
+- mnsScope 每项是带分支键的对象，阶段一仅开放 objectInstanceList。supportedManagementData 使用双层数组，按标准类别枚举区分数据类别和指标名。历史查询不支持时允许 historicalDataPeriod 为 null，报告方式限 FILE 和 STREAM。
+- A10 直接按资源属性筛选。管理服务示例为 /MnsRegistry/MnsInfo[mnsType="FILE_DATA_REPORTING_MNS"]。数据能力示例见上文。发送请求时对 filter 参数值做 URL 编码。
+
+### 与原始输入的差异
+
+原始输入《3GPP注册发现标准能力.md》§2.3.3–§2.4.4 的部分示例使用 attributes 容器、mnsAddress.href 对象及包含 attributes 的 Jex。当前研发口径采用顶层属性、URI 字符串和直接属性 Jex。
+
+原始输入的 MDAS 示例通过 POST 提交指定 ID，MDAS/IDMS 示例也未提供数据能力引用。当前 POST 使用 id:null，由服务端分配 ID；指定 ID 使用 PUT。当前 MnsInfo 要求至少一条 mgmtDataInfoRef。MDAS/IDMS 没有适用数据能力时的产品注册规则待确认。
+
+V1.4 依据 TS 28.537 §6.5 补充 MgmtDataInfo，供 OSS 按指标和报告方式发现数据能力，并定位对应的请求和报告服务。
+
+## 正式产品互通待确认
 
 | 待确认项 | 需要的证据 |
 | --- | --- |
-| 标准包 | 产品选定的 Release、版本、提交或发布包，以及正式 OAS 的依赖与校验结果。 |
-| 模型与写入报文 | 实际 Producer 的 MnsInfo/MgmtDataInfo 正反例，确认范围和数据 choice、空值、枚举、POST 标识和 PATCH 媒体类型。 |
-| 寻址、发现与错误 | 目标部署的根 DN 和 URI、Location，以及真实 OSS 的 Jex 编码、属性投影、层级响应、错误结构和媒体类型。 |
-| 目标环境联调 | 实际 Producer 和 OSS 在目标 IAM 下交互的记录，能发现服务、定位 PM 数据能力及其关联服务，且权限行为符合部署要求。 |
-| 可选部署范围 | 若产品需要 GeoArea/TAI，补目标 Schema 及样例。若部署真实 GaussDB，补该环境的存储验证。 |
+| 目标标准包 | 产品选定的 Release、OAS 版本和传递依赖，以及对应的报文校验结果。 |
+| Producer 写入 | 真实 MnsInfo 和 MgmtDataInfo 正反例，确认属性层级、枚举、choice、POST ID、PATCH 媒体类型，以及无真实数据能力引用的 MDAS/IDMS 注册规则。 |
+| PM/KPI 条件支持 | TS 28.622 §4.3.75.3 规定条件支持测量粒度、报告周期和历史时长。当前未要求每个 PM/KPI 写入报文都带这三项。以目标报文确认必带、缺省与 null 规则。 |
+| OSS 寻址与发现 | 实际根 DN 和 URI、Location、Jex、属性投影及层级响应。当前 BASE_ONLY/BASE_ALL 带 scopeLevel 返回 400。TS 32.158 V19.1 §6.1.2 约定该参数应省略，收到时忽略，目标行为待确认。 |
+| 错误响应 | 确认状态映射、响应字段和媒体类型。当前实现返回 application/vnd.3gpp.error+json，固定 ProvMnS OAS 的默认错误响应声明 application/json。 |
+| 目标环境联调 | 实际 Producer 和 OSS 在目标 IAM 下跑通管理服务发现和数据能力发现，验证关联 DN 定位及权限。产品若启用 GeoArea/TAI，补目标 Schema 与用例。若部署 GaussDB，在真实实例补验证。 |
