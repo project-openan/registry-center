@@ -472,9 +472,13 @@ async def security_middleware(request: Request, call_next):
     - Limit request body size for POST/PUT.
     - Limit total URL length.
     """
+    from agent_registry.mns.api import error_response, is_mns_path
+
     # URL length check (full URL including scheme and host)
     # Using str(request.url) gives the complete URL string.
     if len(str(request.url)) > MAX_URL_LENGTH:
+        if is_mns_path(getattr(request.url, 'path', ''), config):
+            return error_response(414, 'URI_TOO_LONG')
         return Response(
             content="URI Too Long",
             status_code=status.HTTP_414_URI_TOO_LONG,
@@ -491,6 +495,8 @@ async def security_middleware(request: Request, call_next):
 
                 # Early exit if size exceeds limit
                 if total_size > MAX_REQUEST_BODY_SIZE:
+                    if is_mns_path(getattr(request.url, 'path', ''), config):
+                        return error_response(413, 'REQUEST_TOO_LARGE')
                     return Response(
                         content=f"Request body is too large, maximum allowed {MAX_REQUEST_BODY_SIZE // 1024} KB",
                         status_code=status.HTTP_413_CONTENT_TOO_LARGE,
@@ -500,6 +506,8 @@ async def security_middleware(request: Request, call_next):
             request._body = b''.join(body_chunks)
         except Exception as e:
             logger.error(f"Error reading request body: {e}")
+            if is_mns_path(getattr(request.url, 'path', ''), config):
+                return error_response(400, 'INVALID_REQUEST_BODY')
             return Response(
                 content="Bad Request",
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -2095,6 +2103,7 @@ def _initialize_registry_guarded():
     except Exception as exc:
         logger.error(format_storage_error(PERSISTENCE_MODE, PERSISTENCE_CONF, exc))
         raise
+    _initialize_mns()
 
 
 async def shutdown_neo4j():
@@ -2105,6 +2114,25 @@ async def shutdown_neo4j():
 # storage first, then the health, broadcast and token services; start.py then
 # appends the startup audit record and the graph watcher. Shutdown keeps the
 # order it had.
+async def _audit_mns(request, owner, resource_class, object_id, status_code):
+    await audit_handle.handle({
+        'operation_name': f'MnS {request.method}',
+        'level': LogLevel.MINOR,
+        'result': OperationResult.SUCCESS if status_code < 400 else OperationResult.FAILURE,
+        'object_name': resource_class or 'MnS Registry',
+        'details': {'id': object_id, 'http_status': status_code},
+        'client_ip': request.client.host if request.client else '',
+        'user_name': owner,
+    })
+
+
+def _initialize_mns():
+    from agent_registry.mns.api import enabled, mount_mns
+
+    if enabled(config):
+        mount_mns(app, config, get_registry().storage, rate_limit=RateLimiter('query'), audit=_audit_mns)
+
+
 _STARTUP_HOOKS = [_initialize_registry_guarded, startup_services]
 _SHUTDOWN_HOOKS = [close_registry, shutdown_services, shutdown_neo4j]
 
