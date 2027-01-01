@@ -209,3 +209,14 @@ agent_to_graph_enabled=false
 # server.properties (knowledge_graph.ratelimit, knowledge_graph.allowed.owners), and the
 # Neo4j connection is configured in persistence.conf (neo4j.uri/username/password).
 knowledge_graph.enabled=false
+
+# Optional 3GPP MnS synchronous registration and discovery on the main port.
+# Confirm the product's ProvMnS version, public origin and registry DN before enabling.
+mns.enabled=false
+mns.api_version=
+mns.registry_dn=
+# Local path to the pinned 3GPP Forge Rel-20 archive. See docs/mns-registry.md.
+mns.contract_bundle=
+mns.query_limits={}
+# MnS-specific identity grants as JSON. An empty policy denies access.
+mns.authz={}

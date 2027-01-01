@@ -1,0 +1,11 @@
+{
+  "release": "Rel-20",
+  "commit": "55bd19e699748d8580a376a0b1861376f5587516",
+  "source": "https://forge.3gpp.org/rep/api/v4/projects/sa5%2FMnS/repository/archive.zip?sha=55bd19e699748d8580a376a0b1861376f5587516",
+  "sha256": "9903fe5f3c96d31e273f51f84a2950b3861949c66cbaff59989a6cb371ebdde1",
+  "documents": {
+    "TS28532_ProvMnS.yaml": "20.0.0",
+    "TS28623_MnSRegistryNrm.yaml": "20.2.0",
+    "TS28623_ManagementDataCollectionNrm.yaml": "20.2.0"
+  }
+}

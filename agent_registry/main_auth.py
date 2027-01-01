@@ -62,6 +62,10 @@ class MainTokenPolicy:
 
     @staticmethod
     def _authorize(request, principal):
+        if request.scope.get('registry_mns_route'):
+            # The MnS endpoint applies its own opt-in identity bindings and
+            # resource-level authorization after the shared token verification.
+            return
         if principal.role == CallerRole.NMS_OSS:
             return
         path = request.url.path.rstrip('/')
@@ -93,8 +97,13 @@ async def main_token_middleware(request, call_next, config):
             or path == '/rest/v1/registry-center/keys'):
         return await call_next(request)
     try:
+        from agent_registry.mns.api import is_mns_path
+        request.scope['registry_mns_route'] = is_mns_path(path, config)
         await main_token_policy.authenticate(request)
     except HTTPException as exc:
+        if request.scope.get('registry_mns_route'):
+            from agent_registry.mns.api import error_response
+            return error_response(exc.status_code, 'CREDENTIAL_REJECTED', headers=exc.headers)
         return JSONResponse(status_code=exc.status_code,
                             content={'errors': {'error': [{'errorMessage': exc.detail}]}},
                             headers=exc.headers)
