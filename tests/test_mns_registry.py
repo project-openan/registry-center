@@ -106,6 +106,30 @@ def test_discovery_projects_fields_and_distinguishes_no_matches(producer):
     assert result.headers["content-type"] == "application/vnd.3gpp.object-tree-hierarchical+json"
 
 
+def test_data_discovery_matches_metric_and_category_on_the_same_record(app, producer):
+    metric = {**pm_data(), "id": "metric"}
+    category = {**pm_data(), "id": "category", "supportedManagementData": [["CAPACITY"]]}
+    combined = {
+        **pm_data(),
+        "supportedManagementData": [["RRU.PrbTotDl"], ["CAPACITY"]],
+    }
+    for record in (metric, category):
+        response = producer.put(f'{ROOT}/MgmtDataInfo={record["id"]}', json=record)
+        assert response.status_code == 201, response.text
+
+    query = {"scopeType": "BASE_ALL", "filter": (
+        '/MnsRegistry/MgmtDataInfo[supportedManagementData="RRU.PrbTotDl"]'
+        '[supportedManagementData="CAPACITY"]'
+    )}
+    with TestClient(app[0], headers={"test-principal": "oss"}) as consumer:
+        assert consumer.get(ROOT, params=query).status_code == 204
+
+        assert producer.put(f"{ROOT}/MgmtDataInfo=pm", json=combined).status_code == 201
+        response = consumer.get(ROOT, params=query)
+        assert response.status_code == 200, response.text
+        assert response.json()["MgmtDataInfo"] == [combined]
+
+
 def test_query_budget_does_not_return_an_empty_catalog(app, producer, monkeypatch):
     assert producer.put(f"{ROOT}/MgmtDataInfo=pm", json=pm_data()).status_code == 201
     monkeypatch.setitem(app[1].query_limits, "scan", 0)

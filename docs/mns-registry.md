@@ -47,7 +47,7 @@ PM 联调可先用确定 ID 的 PUT 登记 `MnsInfo=request`、`MnsInfo=report` 
 | A07 | 数据报告周期整组替换返回 200，非法更新返回 400，原记录保留。 |
 | A08 | 注销服务返回 204，回读 404。引用它的数据记录仍可读取。 |
 | A09 | 注销数据能力返回 204，回读 404。引用它的服务记录仍可读取。 |
-| A10 | 服务侧按类型、能力查询并投影字段，数据侧按指标、上报方式、粒度联合查询。验证 FM、IDMS、204 无匹配、404 投影为空及 400 非法过滤。 |
+| A10 | 服务侧按类型、能力查询并投影字段。数据侧联合查询指标、类别、上报方式和粒度，同一条记录里分组登记的指标和类别也能命中。验证 FM、IDMS、204 无匹配、404 投影为空及 400 非法过滤。 |
 
 管理服务链路从 Producer 登记到 OSS 按类型或能力发现、投影和回读。数据链路从 PM 能力登记到 OSS 按指标、报告方式、粒度发现，再按 DN 读取请求和报告服务。
 
@@ -60,6 +60,12 @@ PM 联调可先用确定 ID 的 PUT 登记 `MnsInfo=request`、`MnsInfo=report` 
 - 资源属性位于 JSON 顶层，mnsAddress 为 URI 字符串。mnsType 枚举为 PROV_MNS、FILE_DATA_REPORTING_MNS、STREAMING_DATA_REPORTING_MNS 和 FAULT_SUPERVISION_MNS。
 - mnsScope 每项是带分支键的对象，阶段一仅开放 objectInstanceList。supportedManagementData 使用双层数组，按标准类别枚举区分数据类别和指标名。历史查询不支持时允许 historicalDataPeriod 为 null，报告方式限 FILE 和 STREAM。
 - A10 直接按资源属性筛选。管理服务示例为 /MnsRegistry/MnsInfo[mnsType="FILE_DATA_REPORTING_MNS"]。数据能力示例见上文。发送请求时对 filter 参数值做 URL 编码。
+
+A10 支持对同一个数据能力字段连续指定多个条件。例如，记录中 `supportedManagementData` 为 `[["RRU.PrbTotDl"], ["CAPACITY"]]` 时，以下筛选能同时匹配指标与类别。所有条件必须由同一条记录满足。若指标和类别分别登记在不同记录，查询无匹配。
+
+~~~text
+/MnsRegistry/MgmtDataInfo[supportedManagementData="RRU.PrbTotDl"][supportedManagementData="CAPACITY"]
+~~~
 
 ### 与原始输入的差异
 

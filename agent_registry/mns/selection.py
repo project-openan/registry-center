@@ -95,13 +95,14 @@ class Selection:
                 return False
             value = resource[field]
             if field == "mnsScope":
-                value = [scope["objectInstanceList"] for scope in value]
-            if field in {"supportedManagementData", "mnsScope"}:
-                if value is None or not any(
-                    all(item in tuple(_elements(choice)) for item in requested) for choice in value
+                if not any(
+                    all(item in scope["objectInstanceList"] for item in requested) for scope in value
                 ):
                     return False
-            elif not all(item in tuple(_elements(value)) for item in requested):
+                continue
+            # Management data names and categories may be in separate groups of one record.
+            values = tuple(_elements(value))
+            if not all(item in values for item in requested):
                 return False
         return True
 

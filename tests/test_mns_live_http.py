@@ -115,7 +115,7 @@ def test_a01_to_a10_over_http(tmp_path_factory):
     merge = {**producer, "Content-Type": "application/merge-patch+json"}
     request_service = {**pm_service("request"), "mnsType": "PROV_MNS"}
     report = {**pm_service("report"), "mnsCapability": ["PERFORMANCE_METRIC_DATA_REPORT"]}
-    data = pm_data()
+    data = {**pm_data(), "supportedManagementData": [["RRU.PrbTotDl"], ["CAPACITY"]]}
     s = ROOT + "/MnsInfo=report"
     d = ROOT + "/MgmtDataInfo=pm"
     service_query = {"scopeType": "BASE_ALL", "filter": (
@@ -124,6 +124,7 @@ def test_a01_to_a10_over_http(tmp_path_factory):
     ), "attributes": "mnsLabel,mnsAddress"}
     data_query = {"scopeType": "BASE_ALL", "filter": (
         '/MnsRegistry/MgmtDataInfo[supportedManagementData="RRU.PrbTotDl"]'
+        '[supportedManagementData="CAPACITY"]'
         '[supportedReportingMethod="FILE"][supportedGranularityPeriods=900]'
     )}
 
@@ -179,8 +180,10 @@ def test_a01_to_a10_over_http(tmp_path_factory):
                     "scopeType": "BASE_ALL", "filter": f'/MnsRegistry/MnsInfo[mnsCapability="{capability}"]',
                 }, headers=oss), 200, f"A10 {name} discovery")
                 assert matches.json()["MnsInfo"] == [obj]
-            found_data = check(client.get(ROOT, params=data_query, headers=oss), 200, "A10 management data").json()
+            found_data = check(client.get(ROOT, params=data_query, headers=oss), 200,
+                               "A10 management data across metric and category groups").json()
             assert len(found_data["MgmtDataInfo"]) == 1
+            assert found_data["MgmtDataInfo"][0]["id"] == data["id"]
             for field, expected in (("supportedDataRequestMnSRef", "request"), ("supportedDataReportingMnSRef", "report")):
                 ref = found_data["MgmtDataInfo"][0][field][0]
                 assert ref.startswith(DN + ",MnsInfo=")
